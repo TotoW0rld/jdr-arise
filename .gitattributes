@@ -1,0 +1,3 @@
+# LF partout (scripts et regex d'extraction), CRLF seulement pour le lanceur Windows
+* text=auto eol=lf
+*.bat text eol=crlf

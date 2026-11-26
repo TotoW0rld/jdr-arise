@@ -1,0 +1,92 @@
+import data from '../data/classes.json'
+
+export type ClassId = 'assassin' | 'guerrier' | 'healer' | 'magicien' | 'ranger'
+export type Attr = 'for' | 'vit' | 'agi' | 'spi' | 'int' | 'luk'
+export const ATTRS: Record<Attr, string> = { for: 'Force', vit: 'Vitalité', agi: 'Agilité', spi: 'Esprit', int: 'Intelligence', luk: 'Chance' }
+
+export interface Skill {
+  id: string; name: string; icon: string
+  group: string; groupLabel: string
+  level: number; cost: number; cd: number
+  dmg?: string; heal?: string; effect?: string
+  desc: string; unlockAt: number
+}
+export interface Subclass { id: string; name: string; icon: string; color: string; desc: string; passif: string }
+export interface ClassDef {
+  id: ClassId; nom: string; accent: string
+  statsBase: Record<Attr, number>
+  subclassUnlockLevel: number
+  slotLimit: number // > 0 : les sorts s'équipent dans des emplacements (Magicien)
+  subclasses: Record<string, Subclass>
+  skills: Skill[]
+}
+// Données générées depuis fiches/*.html par scripts/extract-classes.mjs
+export const CLASSES = data.classes as unknown as Record<ClassId, ClassDef>
+export const XP_COSTS: number[] = data.xpCosts
+
+export const SLOTS = {
+  casque: 'Casque', plastron: 'Plastron', jambiere: 'Jambière', botte: 'Botte',
+  bague: 'Bague', collier: 'Collier', mainD: 'Main D.', mainG: 'Main G.',
+} as const
+export type Slot = keyof typeof SLOTS
+
+export interface Item {
+  id: string; name: string; desc?: string; qty: number
+  slot?: Slot
+  hp?: string; mp?: string // consommable : dés ou valeur fixe rendus à l'utilisation ("2d4", "10")
+}
+export interface Character {
+  classId: ClassId; name: string
+  level: number; xp: number
+  attrs: Record<Attr, number>; bonusPoints: number
+  subclass: string | null
+  hp: number; mp: number
+  cooldowns: Record<string, number>
+  slots: string[] // sorts équipés (classes à slotLimit)
+  equipment: Partial<Record<Slot, Item>>
+  inventory: Item[]
+  gold: number
+  atk: string // attaque de base, ex. "1d8"
+}
+export type Role = 'mj' | 'joueur'
+export interface Player { id: string; name: string; role: Role; character: Character | null; connected: boolean }
+
+export interface Monster { name: string; hp: number; maxHp: number; init: number; xp: number; atk: string }
+export interface Token {
+  id: string; mapId: string; x: number; y: number
+  light: number // rayon de torche en cases, 0 = éteinte
+  playerId?: string; monster?: Monster
+}
+export type Vision = 'jour' | 'penombre' | 'obscurite'
+export const VISION: Record<Vision, { label: string; radius: number; ambient: number }> = {
+  jour: { label: 'Plein jour', radius: Infinity, ambient: 1 },
+  penombre: { label: 'Pénombre', radius: 6, ambient: 0.35 },
+  obscurite: { label: 'Grotte sombre', radius: 1.5, ambient: 0.06 },
+}
+export const TORCH_RADIUS = 5
+export interface MapDef {
+  id: string; name: string
+  imageId: string | null // clé dans le magasin d'images (hors état, voir net/session)
+  cols: number; rows: number
+  vision: Vision
+  fog: boolean
+  revealed: string // '0'/'1' par case, ligne par ligne
+  lights: { x: number; y: number; radius: number }[]
+}
+export interface Combat { order: { tokenId: string; init: number }[]; turn: number; round: number; xpPool: number }
+export interface LogEntry { id: number; kind: 'roll' | 'skill' | 'system' | 'mj' | 'hp'; text: string; to?: string; toast?: boolean }
+export interface Step { id: string; text: string; done: boolean }
+
+export interface GameState {
+  code: string
+  hostId: string
+  players: Record<string, Player>
+  maps: MapDef[]
+  activeMapId: string
+  tokens: Token[]
+  combat: Combat | null
+  quest: string
+  scenario: Step[] // notes MJ, retirées de la vue des joueurs
+  log: LogEntry[]
+  seq: number
+}

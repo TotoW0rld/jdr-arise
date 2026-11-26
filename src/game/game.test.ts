@@ -1,0 +1,130 @@
+import { expect, test } from 'vitest'
+import { initialState, reduce, viewFor, type Action } from './reducer'
+import { gainXp, importCharacter, maxHp, maxMp, newCharacter, rollDice, unlockedSkills } from './rules'
+import { CLASSES, type GameState } from './types'
+import { isVisible } from './vision'
+
+const run = (s: GameState, actor: string, ...actions: Action[]) => actions.reduce((st, a) => reduce(st, a, actor), s)
+function setup() {
+  let s = initialState('TEST', 'host')
+  s = run(s, 'host', { type: 'join', playerId: 'host', name: 'MJ', role: 'mj' }, { type: 'join', playerId: 'p1', name: 'Ana', role: 'mj' })
+  s = run(s, 'p1', { type: 'setCharacter', character: newCharacter('healer', 'Ana') })
+  return s
+}
+
+test('les 5 classes sont extraites des fiches', () => {
+  expect(Object.keys(CLASSES).sort()).toEqual(['assassin', 'guerrier', 'healer', 'magicien', 'ranger'])
+  expect(CLASSES.healer.statsBase).toEqual({ for: 2, vit: 2, agi: 2, spi: 5, int: 5, luk: 2 })
+  expect(CLASSES.magicien.slotLimit).toBe(6)
+  expect(CLASSES.magicien.skills.find(s => s.id === 'py11')!.cd).toBe(6) // cd propre au sort
+  expect(CLASSES.guerrier.skills[0].cd).toBe(1) // cd déduit du niveau de compétence
+})
+
+test('stats dérivées et montée de niveau comme sur la fiche', () => {
+  const c = newCharacter('healer', 'A')
+  expect([maxHp(c), maxMp(c)]).toEqual([14, 20])
+  const r = gainXp(c, 100 + 175 + 10) // niveaux 2 et 3, reste 10
+  expect([r.c.level, r.c.xp, r.gained, r.c.bonusPoints]).toEqual([3, 10, 2, 4])
+  expect(r.c.attrs.vit).toBe(4)
+  expect(r.c.hp).toBe(maxHp(r.c))
+  expect(r.unlocked.map(s => s.id)).toEqual(['h2'])
+  expect(unlockedSkills({ ...c, level: 25 }).every(s => s.group === 'base')).toBe(true) // pas de voie choisie
+})
+
+test('rollDice lit les expressions des fiches', () => {
+  const max = () => 0.999
+  expect(rollDice('3d6 AoE', max)!.total).toBe(18)
+  expect(rollDice('2×1d4', max)!.total).toBe(8)
+  expect(rollDice('1d8+1d4 mag.', max)!.total).toBe(12)
+  expect(rollDice('10')!.total).toBe(10)
+  expect(rollDice('Bouclier 3d6')).toBeNull()
+  expect(rollDice('50% PV max')).toBeNull()
+})
+
+test('import : dump localStorage d\'une fiche HTML, et rejet des classes inconnues', () => {
+  const c = importCharacter({ hasSave: 'v1_GUERRIER', char_name: 'Bob', char_lv: '3', attr_vit: '9', curHP: '999', eq_head: 'Heaume', inv_text: 'Potion\nCorde', inv_gold: '12 GP' })
+  expect([c.classId, c.level, c.attrs.vit, c.hp, c.gold]).toEqual(['guerrier', 3, 9, 28, 12])
+  expect(c.equipment.casque?.name).toBe('Heaume')
+  expect(c.inventory.map(i => i.name)).toEqual(['Potion', 'Corde'])
+  expect(() => importCharacter({ classId: 'dragon' })).toThrow()
+})
+
+test('droits : un joueur ne peut pas jouer au MJ, un seul MJ à la connexion', () => {
+  const s = setup()
+  expect(s.players.p1.role).toBe('joueur')
+  expect(reduce(s, { type: 'giveXp', playerId: 'p1', amount: 5000 }, 'p1')).toBe(s)
+  expect(reduce(s, { type: 'join', playerId: 'x', name: 'x', role: 'mj' }, 'p1')).toBe(s)
+  const moved = run(s, 'host', { type: 'addMonster', monster: { name: 'Gob', hp: 5, init: 0, xp: 50, atk: '1d4' }, x: 3, y: 3 })
+  const gob = moved.tokens.find(t => t.monster)!
+  expect(run(moved, 'p1', { type: 'moveToken', tokenId: gob.id, x: 0, y: 5 }).tokens.find(t => t.monster)!.x).toBe(3)
+})
+
+test('compétence : mana, cooldown, soin auto, puis fin de tour', () => {
+  let s = setup()
+  s.players.p1.character!.hp = 1
+  s = run(s, 'p1', { type: 'useSkill', skillId: 'h1' })
+  const c = s.players.p1.character!
+  expect(c.mp).toBe(17)
+  expect(c.cooldowns.h1).toBe(1)
+  expect(c.hp).toBeGreaterThan(1)
+  const again = run(s, 'p1', { type: 'useSkill', skillId: 'h1' })
+  expect(again.players.p1.character!.mp).toBe(17) // refusé : en cooldown
+  s = run(s, 'p1', { type: 'endTurn' })
+  expect(s.players.p1.character!.cooldowns).toEqual({})
+  expect(s.players.p1.character!.mp).toBe(19) // regen 10 %
+})
+
+test('combat : dégâts auto, XP attribuée à la clôture, montée de niveau', () => {
+  let s = setup()
+  s = run(s, 'host', { type: 'addMonster', monster: { name: 'Gob', hp: 5, init: 0, xp: 120, atk: '1d4' }, x: 3, y: 3 }, { type: 'startCombat' })
+  const gob = s.tokens.find(t => t.monster)!, pj = s.tokens.find(t => t.playerId)!
+  expect(s.combat!.order).toHaveLength(2)
+  const hit = run(s, 'host', { type: 'monsterAttack', tokenId: gob.id, targetId: pj.id })
+  expect(hit.players.p1.character!.hp).toBeLessThan(14)
+  s = run(s, 'host', { type: 'applyHp', tokenId: gob.id, delta: -99 })
+  expect(s.combat!.xpPool).toBe(120)
+  s = run(s, 'host', { type: 'endCombat' })
+  expect(s.combat).toBeNull()
+  expect(s.tokens.some(t => t.monster)).toBe(false)
+  expect([s.players.p1.character!.level, s.players.p1.character!.xp]).toEqual([2, 20])
+})
+
+test('trésor : attribution, équipement, consommable', () => {
+  let s = setup()
+  s = run(s, 'host',
+    { type: 'giveItem', playerId: 'p1', item: { name: 'Heaume', slot: 'casque' } },
+    { type: 'giveItem', playerId: 'p1', item: { name: 'Potion', hp: '10', qty: 2 } })
+  const [heaume, potion] = s.players.p1.character!.inventory
+  s.players.p1.character!.hp = 1
+  s = run(s, 'p1', { type: 'equip', itemId: heaume.id }, { type: 'useItem', itemId: potion.id })
+  const c = s.players.p1.character!
+  expect(c.equipment.casque?.name).toBe('Heaume')
+  expect(c.hp).toBe(11)
+  expect(c.inventory).toMatchObject([{ name: 'Potion', qty: 1 }])
+  expect(run(s, 'p1', { type: 'unequip', slot: 'casque' }).players.p1.character!.inventory).toHaveLength(2)
+})
+
+test('vision : brouillard, obscurité, torche ; notes MJ cachées aux joueurs', () => {
+  let s = setup()
+  const id = s.activeMapId
+  s = run(s, 'host', { type: 'updateMap', id, patch: { vision: 'obscurite' } }, { type: 'setScenario', scenario: [{ id: 'a', text: 'secret', done: false }] })
+  const see = (st: GameState, x: number, y: number) => isVisible(st.maps[0], st.tokens, x, y)
+  const { x, y } = s.tokens[0] // le joueur est placé au centre de la carte
+  expect([see(s, x + 1, y), see(s, x + 4, y)]).toEqual([true, false])
+  s = run(s, 'p1', { type: 'setLight', tokenId: s.tokens[0].id, on: true })
+  expect(see(s, x + 4, y)).toBe(true)
+  s = run(s, 'host', { type: 'updateMap', id, patch: { fog: true } })
+  expect(see(s, x + 1, y)).toBe(false)
+  s = run(s, 'host', { type: 'fogPaint', cells: [y * s.maps[0].cols + x + 1], reveal: true })
+  expect(see(s, x + 1, y)).toBe(true)
+  expect(viewFor(s, 'p1').scenario).toEqual([])
+  expect(viewFor(s, 'host').scenario).toHaveLength(1)
+})
+
+test('changement de carte : les tokens des joueurs suivent la carte active', () => {
+  let s = setup()
+  s = run(s, 'host', { type: 'addMap', name: 'Donjon', imageId: null, cols: 10, rows: 10 })
+  const next = s.maps[1]
+  s = run(s, 'host', { type: 'setActiveMap', id: next.id })
+  expect(s.tokens.filter(t => t.playerId).map(t => [t.mapId, t.x, t.y])).toEqual([[next.id, 5, 5]])
+})

@@ -1,0 +1,1170 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>SYSTÈME — FICHE GUERRIER</title>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+:root {
+ --red: #e8a020;
+ --red-dim: rgba(232,160,32,0.1);
+ --red-border: rgba(232,160,32,0.35);
+ --dark: #0a0700;
+ --panel: rgba(8,6,14,0.98);
+ --text: #f0e8d0;
+ --hp: #ff3d6e;
+ --mp: #00d4ff;
+ --gold: #ffd700;
+ --green: #00ff88;
+ --purple: #ff4400;
+ --mono: 'Share Tech Mono', monospace;
+ --title: 'Rajdhani', sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+ background: var(--dark);
+ color: var(--text);
+ font-family: var(--title);
+ min-height: 100vh;
+ background-image:
+ radial-gradient(ellipse at 10% 40%, rgba(232,160,32,0.05) 0%, transparent 55%),
+ radial-gradient(ellipse at 90% 20%, rgba(255,68,0,0.04) 0%, transparent 55%),
+ radial-gradient(ellipse at 50% 100%, rgba(100,50,0,0.07) 0%, transparent 45%);
+ padding: 20px;
+ display: flex; justify-content: center; align-items: flex-start;
+}
+body::before {
+ content:''; position:fixed; top:0; left:0; right:0; bottom:0;
+ background: repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(232,160,32,0.012) 3px, rgba(232,160,32,0.012) 4px);
+ pointer-events:none; z-index:9998;
+}
+#flash-effect { position:fixed; top:0; left:0; width:100%; height:100%; background:var(--red); opacity:0; pointer-events:none; z-index:9999; }
+@keyframes lvlFlash { 0%{opacity:0.45} 100%{opacity:0} }
+
+/* ── LAYOUT ── */
+.outer { display:flex; flex-direction:column; align-items:stretch; gap:14px; width:100%; max-width:1200px; }
+.main-row { display:flex; gap:14px; }
+.main-panel { flex:1; min-width:0; }
+.right-panel { width:320px; flex-shrink:0; display:flex; flex-direction:column; gap:12px; }
+
+/* ── WINDOWS ── */
+.sys-window {
+ background: var(--panel);
+ border: 1px solid var(--red-border);
+ box-shadow: 0 0 30px rgba(232,160,32,0.12), inset 0 0 60px rgba(0,0,0,0.4);
+ padding: 20px;
+ position: relative;
+ clip-path: polygon(0 0, 97% 0, 100% 2.5%, 100% 97.5%, 97% 100%, 3% 100%, 0 97.5%);
+}
+.sys-window::before { content:''; position:absolute; top:0; left:0; right:0; height:1px; background:linear-gradient(90deg,transparent,var(--red),transparent); }
+
+/* ── HEADER ── */
+.header-row { display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; padding-bottom:12px; border-bottom:1px solid var(--red-border); }
+.header-title { font-size:1.5em; font-weight:700; letter-spacing:7px; text-transform:uppercase; color:var(--red); text-shadow:0 0 18px var(--red); }
+.class-badge { background:rgba(232,160,32,0.1); border:1px solid var(--red); padding:4px 14px; color:var(--red); font-weight:700; text-transform:uppercase; letter-spacing:3px; font-size:0.75em; }
+
+/* ── SECTION TITLES ── */
+.sec-title { color:var(--red); font-size:0.68em; font-weight:600; margin-bottom:9px; border-left:2px solid var(--red); padding-left:9px; text-transform:uppercase; letter-spacing:2px; display:flex; align-items:center; gap:7px; }
+.sec-title.purple { color:var(--purple); border-left-color:var(--purple); }
+
+/* ── INPUTS ── */
+input, textarea { background:transparent; border:none; color:#fff; width:100%; font-family:var(--mono); font-size:0.88em; }
+input:focus, textarea:focus { outline:none; background:rgba(232,160,32,0.06); border-radius:2px; }
+.label { font-size:0.58em; color:#9a8060; text-transform:uppercase; display:block; letter-spacing:1px; margin-bottom:2px; }
+
+/* ── GRIDS ── */
+.top-grid { display:grid; grid-template-columns:1.1fr 0.65fr 1.25fr; gap:18px; margin-bottom:18px; }
+.mid-grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-bottom:18px; }
+
+/* ── PROFILE ── */
+.profile-box { background:var(--red-dim); border:1px solid var(--red-border); padding:9px; margin-bottom:7px; }
+.xp-row { display:flex; gap:8px; background:rgba(232,160,32,0.07); padding:9px; border:1px solid var(--red); margin-top:7px; }
+
+/* ── RANK ── */
+.rank-center { display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; }
+.rank-badge { font-size:2.8em; border:2px solid #888; width:84px; height:84px; border-radius:50%; line-height:84px; text-align:center; font-weight:700; transition:all 0.5s ease; position:relative; }
+.rank-badge::after { content:''; position:absolute; inset:-6px; border-radius:50%; border:1px solid; border-color:inherit; opacity:0.25; animation:rankPulse 2.2s ease-in-out infinite; }
+@keyframes rankPulse { 0%,100%{transform:scale(1);opacity:0.2} 50%{transform:scale(1.1);opacity:0.5} }
+#rank_title { font-size:0.65em; margin-top:7px; text-transform:uppercase; font-weight:600; letter-spacing:2px; text-align:center; }
+
+/* ── COMBAT ── */
+.combat-grid { display:grid; grid-template-columns:1fr 1fr; gap:3px; }
+.item-row { border-bottom:1px solid rgba(255,255,255,0.04); padding:5px 0; display:flex; align-items:center; gap:5px; }
+.item-label { font-size:0.62em; color:var(--red); width:68px; flex-shrink:0; }
+.quest-box { background:rgba(232,160,32,0.04); border:1px dashed rgba(232,160,32,0.25); padding:7px; margin-top:9px; }
+
+/* ── HP/MP ── */
+.status-box { background:rgba(255,255,255,0.02); padding:11px; border:1px solid rgba(232,160,32,0.07); margin-bottom:7px; }
+.bar-track { height:10px; background:#000; border:1px solid #1a1015; overflow:hidden; margin-top:5px; border-radius:1px; }
+.bar-fill { height:100%; width:100%; transition:width 0.4s ease; border-radius:1px; }
+.hp-fill { background:linear-gradient(90deg,#aa1500,var(--hp)); box-shadow:0 0 8px var(--hp); }
+.mp-fill { background:linear-gradient(90deg,#004080,var(--mp)); box-shadow:0 0 8px var(--mp); }
+.bar-nums { display:flex; justify-content:space-between; align-items:flex-end; }
+.bar-cur { font-size:1.45em; width:60px; text-align:right; }
+.bar-max { color:#5a4020; width:52px; }
+.regen-row { display:flex; justify-content:space-between; background:rgba(232,160,32,0.06); padding:8px 12px; border:1px solid var(--red-border); }
+
+/* ── ATTRIBUTES ── */
+.attrs-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; }
+.attr-box { background:rgba(255,255,255,0.03); border:1px solid var(--red-border); padding:9px 9px 9px 11px; position:relative; transition:border-color 0.2s; }
+.attr-box input { font-size:1.2em; font-weight:700; color:var(--red); width:55%; }
+.add-btn { position:absolute; right:6px; top:50%; transform:translateY(-50%); background:var(--red); border:none; color:#000; width:21px; height:21px; border-radius:50%; cursor:pointer; font-weight:700; font-size:13px; display:none; line-height:21px; text-align:center; transition:transform 0.1s; }
+.add-btn:hover { transform:translateY(-50%) scale(1.15); }
+.can-add .attr-box { border-color:rgba(255,215,0,0.35); }
+.can-add .add-btn { display:block; }
+.pts-banner { text-align:center; padding:7px; color:var(--gold); font-weight:700; border:1px dashed rgba(255,215,0,0.35); margin-top:9px; font-size:0.75em; letter-spacing:2px; }
+
+/* ── EQUIP/INVENTORY ── */
+.equip-grid { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+.inv-textarea { border:1px solid rgba(255,255,255,0.07); padding:5px; resize:none; min-height:85px; }
+
+/* ── BUTTONS ── */
+.action-row { display:flex; gap:10px; margin-top:14px; flex-wrap:wrap; }
+.sys-btn { background:transparent; border:1px solid var(--red); color:var(--red); padding:10px 14px; cursor:pointer; text-transform:uppercase; transition:all 0.25s; flex:1; font-weight:700; letter-spacing:2px; font-family:var(--title); font-size:0.78em; min-width:120px; }
+.sys-btn:hover { background:var(--red); color:#000; box-shadow:0 0 18px var(--red); }
+.btn-turn { border-color:var(--gold); color:var(--gold); }
+.btn-turn:hover { background:var(--gold); color:#000; }
+.btn-rest { border-color:var(--purple); color:var(--purple); }
+.btn-rest:hover { background:var(--purple); color:#000; }
+.btn-reset { border-color:#333; color:#444; }
+.btn-reset:hover { background:#222; color:var(--red); border-color:var(--red); }
+
+/* ══════════════════════════════════════
+ RIGHT PANEL — SKILLS
+══════════════════════════════════════ */
+.panel-title { font-size:1em; font-weight:700; letter-spacing:5px; text-transform:uppercase; color:var(--red); text-shadow:0 0 12px rgba(255,45,85,0.6); text-align:center; margin-bottom:2px; }
+.panel-sub { text-align:center; color:#6a3040; font-size:0.58em; letter-spacing:2px; margin-bottom:12px; }
+
+/* ── SUBCLASS CHOICE ── */
+.subclass-locked {
+ text-align:center; padding:20px 12px;
+ border:1px dashed rgba(255,45,85,0.2);
+ background:rgba(255,45,85,0.03);
+}
+.subclass-locked-text { font-size:0.68em; color:#5a3040; letter-spacing:2px; text-transform:uppercase; }
+.subclass-locked-lv { font-size:1.2em; color:var(--red); font-weight:700; margin-top:6px; font-family:var(--mono); }
+.subclass-locked-bar { height:3px; background:#1a0810; margin:10px 0; position:relative; overflow:hidden; }
+.subclass-locked-bar-fill { height:100%; background:var(--red); transition:width 0.5s ease; box-shadow:0 0 6px var(--red); }
+
+.subclass-choice { display:flex; flex-direction:column; gap:6px; }
+.subclass-btn {
+ background:rgba(255,45,85,0.05); border:1px solid rgba(255,45,85,0.2);
+ padding:10px 14px; cursor:pointer; transition:all 0.2s; text-align:left;
+ clip-path:polygon(0 0,95% 0,100% 20%,100% 100%,5% 100%,0 80%);
+}
+.subclass-btn:hover { background:rgba(255,45,85,0.15); border-color:var(--red); box-shadow:0 0 12px rgba(255,45,85,0.2); }
+.subclass-btn-name { font-size:0.78em; font-weight:700; text-transform:uppercase; letter-spacing:2px; color:#ddd; }
+.subclass-btn-desc { font-size:0.58em; color:#666; margin-top:3px; }
+
+.subclass-chosen {
+ background:rgba(255,45,85,0.08); border:1px solid var(--red);
+ padding:12px 14px; text-align:center;
+ clip-path:polygon(0 0,97% 0,100% 8%,100% 92%,97% 100%,3% 100%,0 92%);
+}
+.subclass-chosen-name { font-size:0.9em; font-weight:700; text-transform:uppercase; letter-spacing:3px; color:var(--red); }
+.subclass-chosen-passif { font-size:0.6em; color:#aa8040; margin-top:5px; line-height:1.4; }
+
+/* ── COMBAT LOG ── */
+.cast-log { background:rgba(0,0,0,0.6); border:1px solid rgba(255,255,255,0.04); padding:7px 10px; max-height:90px; overflow-y:auto; font-family:var(--mono); font-size:0.57em; color:#555; }
+.cast-log::-webkit-scrollbar { width:2px; }
+.cast-log::-webkit-scrollbar-thumb { background:rgba(232,160,32,0.25); }
+.log-entry { padding:1px 0; border-bottom:1px solid rgba(255,255,255,0.02); }
+.log-skill { color:var(--red); }
+.log-error { color:#ff8800; }
+.log-regen { color:var(--green); }
+.log-level { color:var(--gold); }
+.log-sub { color:var(--purple); }
+
+/* ── TOAST ── */
+.toast { position:fixed; bottom:28px; left:50%; transform:translateX(-50%); background:var(--panel); border:1px solid var(--red); padding:9px 22px; color:var(--text); font-size:0.72em; letter-spacing:2px; text-transform:uppercase; box-shadow:0 0 18px rgba(232,160,32,0.35); opacity:0; pointer-events:none; z-index:10000; transition:opacity 0.3s; white-space:nowrap; }
+.toast.show { opacity:1; }
+.toast.toast-error { border-color:#ff8800; }
+.toast.toast-success { border-color:var(--green); box-shadow:0 0 18px rgba(0,255,136,0.3); }
+.toast.toast-sub { border-color:var(--purple); box-shadow:0 0 18px rgba(200,136,255,0.4); }
+
+ /* ── SUBCLASS CONFIRMATION ── */
+ .subclass-confirm { border:1px solid; padding:16px; text-align:center; clip-path:polygon(0 0,97% 0,100% 6%,100% 94%,97% 100%,3% 100%,0 94%); }
+ .subclass-confirm-icon { font-size:2.2em; margin-bottom:6px; }
+ .subclass-confirm-name { font-size:0.92em; font-weight:700; text-transform:uppercase; letter-spacing:3px; margin-bottom:6px; }
+ .subclass-confirm-desc { font-size:0.6em; color:#888; letter-spacing:1px; margin-bottom:8px; }
+ .subclass-confirm-passif { font-size:0.57em; color:#666; line-height:1.4; padding:8px; background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.05); margin-bottom:10px; }
+ .subclass-confirm-warning { font-size:0.57em; color:#805520; letter-spacing:1px; text-transform:uppercase; margin-bottom:12px; font-family:var(--mono); }
+ .subclass-confirm-btns { display:flex; gap:8px; }
+ .subclass-confirm-yes { flex:2; background:transparent; border:1px solid; padding:8px; cursor:pointer; font-weight:700; letter-spacing:2px; text-transform:uppercase; font-family:var(--title); font-size:0.7em; transition:all 0.2s; }
+ .subclass-confirm-yes:hover { opacity:0.85; filter:brightness(1.3); }
+ .subclass-confirm-no { flex:1; background:transparent; border:1px solid #2a2a2a; color:#444; padding:8px; cursor:pointer; font-weight:700; letter-spacing:2px; text-transform:uppercase; font-family:var(--title); font-size:0.7em; transition:all 0.2s; }
+ .subclass-confirm-no:hover { border-color:var(--hp); color:var(--hp); }
+
+ /* ══════════════════════════════════════
+ ARCHIVE
+══════════════════════════════════════ */
+.archive-panel { width:100%; }
+.archive-hdr { display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; flex-wrap:wrap; gap:8px; }
+.archive-title { font-size:1em; font-weight:700; letter-spacing:6px; text-transform:uppercase; color:var(--gold); text-shadow:0 0 12px rgba(255,215,0,0.4); display:flex; align-items:center; gap:10px; }
+.archive-count { font-size:0.58em; color:#555; font-family:var(--mono); border:1px solid #222; padding:2px 10px; letter-spacing:1px; }
+.arch-filters { display:flex; gap:6px; flex-wrap:wrap; }
+.arch-filter { background:transparent; border:1px solid rgba(255,255,255,0.07); color:#444; padding:3px 10px; cursor:pointer; font-size:0.56em; text-transform:uppercase; letter-spacing:1px; font-family:var(--title); transition:all 0.2s; }
+.arch-filter:hover { color:#aaa; border-color:rgba(255,255,255,0.2); }
+.arch-filter.active { border-color:var(--gold); color:var(--gold); background:rgba(255,215,0,0.07); }
+
+/* ── SKILL GROUP ── */
+.arch-skill-group { margin-bottom:26px; }
+.arch-group-header { display:flex; align-items:center; gap:14px; padding:9px 14px; margin-bottom:12px; border-left:4px solid; position:relative; overflow:hidden; }
+.arch-group-header::after { content:''; position:absolute; inset:0; background:linear-gradient(90deg,currentColor,transparent); opacity:0.06; pointer-events:none; }
+.arch-group-header-icon { font-size:1.3em; }
+.arch-group-header-name { font-size:0.95em; font-weight:700; letter-spacing:4px; text-transform:uppercase; }
+.arch-group-count { font-size:0.55em; font-family:var(--mono); opacity:0.5; margin-left:6px; }
+.arch-group-passif { font-size:0.58em; opacity:0.55; margin-left:auto; max-width:280px; text-align:right; line-height:1.3; }
+
+/* ── LEVEL GROUP ── */
+.arch-level-group { margin-bottom:14px; }
+.arch-level-hdr { display:flex; align-items:center; gap:10px; margin-bottom:8px; padding:0 4px; }
+.arch-level-pill { font-size:0.58em; font-weight:700; letter-spacing:2px; text-transform:uppercase; font-family:var(--mono); padding:2px 10px; border:1px solid; border-radius:1px; }
+.arch-level-line { flex:1; height:1px; opacity:0.12; }
+.arch-level-label { font-size:0.56em; opacity:0.4; letter-spacing:2px; text-transform:uppercase; }
+.lvl-1 { color:#999; border-color:#444; }
+.lvl-2 { color:#5bc4ff; border-color:#2a6080; }
+.lvl-3 { color:#80ff80; border-color:#206040; }
+.lvl-4 { color:var(--gold); border-color:#806000; }
+.lvl-5 { color:#ff80ff; border-color:#602060; }
+
+/* ── SKILL CARDS ── */
+.arch-cards-row { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:8px; }
+.arch-card {
+ background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.05);
+ padding:0; cursor:pointer; transition:all 0.2s; position:relative;
+ clip-path:polygon(0 0,93% 0,100% 8%,100% 100%,7% 100%,0 92%);
+ display:flex; flex-direction:column; overflow:hidden;
+}
+.arch-card:hover { border-color:rgba(255,255,255,0.16); transform:translateY(-2px); box-shadow:0 8px 24px rgba(0,0,0,0.5); }
+.arch-card-stripe { height:3px; width:100%; flex-shrink:0; }
+.arch-card-inner { padding:11px; flex:1; display:flex; flex-direction:column; }
+.arch-card-level-badge { display:inline-flex; align-items:center; gap:6px; margin-bottom:9px; }
+.arch-lvl-num { font-size:0.6em; font-weight:700; font-family:var(--mono); padding:2px 7px; border:1px solid; letter-spacing:1px; }
+.arch-lvl-name { font-size:0.53em; text-transform:uppercase; letter-spacing:1px; opacity:0.55; }
+.arch-card-top { display:flex; align-items:flex-start; gap:9px; margin-bottom:9px; }
+.arch-card-icon { font-size:1.6em; line-height:1; margin-top:2px; }
+.arch-card-title { flex:1; }
+.arch-card-name { font-size:0.72em; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; color:#e0e0e0; line-height:1.2; }
+.arch-card-group-tag { font-size:0.52em; margin-top:3px; letter-spacing:1px; text-transform:uppercase; font-weight:600; }
+.arch-card-stats { display:flex; flex-direction:column; gap:3px; margin-bottom:7px; }
+.arch-stat-row { display:flex; justify-content:space-between; align-items:center; padding:3px 0; border-bottom:1px solid rgba(255,255,255,0.04); }
+.arch-stat-label { font-size:0.53em; color:#444; text-transform:uppercase; letter-spacing:1px; }
+.arch-stat-val { font-size:0.6em; font-family:var(--mono); color:#ccc; }
+.arch-card-desc { font-size:0.56em; color:#555; line-height:1.4; font-style:italic; flex:1; margin-bottom:8px; }
+.arch-card-footer { display:flex; align-items:center; justify-content:space-between; padding-top:7px; border-top:1px solid rgba(255,255,255,0.05); margin-top:auto; }
+.arch-use-btn { background:rgba(255,45,85,0.12); border:1px solid rgba(232,160,32,0.4); color:var(--red); padding:4px 10px; cursor:pointer; font-size:0.62em; font-weight:700; text-transform:uppercase; letter-spacing:1px; font-family:var(--title); transition:all 0.2s; }
+.arch-use-btn:hover { background:var(--red); color:#000; box-shadow:0 0 10px rgba(232,160,32,0.5); }
+.arch-detail-hint { font-size:0.5em; color:#222; letter-spacing:1px; text-transform:uppercase; }
+ .arch-btn-cd { background:rgba(255,165,0,0.08) !important; border-color:rgba(255,165,0,0.3) !important; color:#ff9900 !important; cursor:not-allowed !important; }
+.archive-empty { text-align:center; padding:40px; color:#222; font-size:0.68em; letter-spacing:3px; width:100%; }
+
+/* ── MODAL ── */
+.modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.88); z-index:20000; display:flex; align-items:center; justify-content:center; opacity:0; pointer-events:none; transition:opacity 0.2s; }
+.modal-overlay.open { opacity:1; pointer-events:all; }
+.modal-box { background:var(--panel); border:1px solid var(--red); box-shadow:0 0 40px rgba(232,160,32,0.2),0 0 80px rgba(0,0,0,0.8); width:460px; max-width:95vw; max-height:88vh; overflow-y:auto; clip-path:polygon(0 0,96% 0,100% 3%,100% 97%,96% 100%,4% 100%,0 97%); transform:scale(0.95); transition:transform 0.2s; }
+.modal-overlay.open .modal-box { transform:scale(1); }
+.modal-box::-webkit-scrollbar { width:3px; }
+.modal-box::-webkit-scrollbar-thumb { background:rgba(232,160,32,0.25); }
+.modal-header { padding:18px 22px 14px; border-bottom:1px solid rgba(255,45,85,0.2); position:relative; }
+.modal-close { position:absolute; top:14px; right:16px; background:none; border:none; color:#555; font-size:1.1em; cursor:pointer; transition:color 0.2s; line-height:1; }
+.modal-close:hover { color:var(--red); }
+.modal-icon-name { display:flex; align-items:center; gap:14px; }
+.modal-icon { font-size:2.6em; }
+.modal-name { font-size:1.2em; font-weight:700; text-transform:uppercase; letter-spacing:3px; color:#fff; }
+.modal-group { font-size:0.65em; letter-spacing:2px; margin-top:4px; }
+.modal-body { padding:18px 22px; }
+.modal-stat-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; margin-bottom:16px; }
+.modal-stat-box { background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06); padding:9px; text-align:center; }
+.modal-stat-box .label { font-size:0.56em; color:#555; margin-bottom:5px; }
+.modal-stat-box .val { font-size:1.05em; font-family:var(--mono); font-weight:700; }
+.modal-section-title { font-size:0.62em; color:var(--gold); text-transform:uppercase; letter-spacing:3px; margin-bottom:7px; border-left:2px solid var(--gold); padding-left:8px; }
+.modal-desc { font-size:0.8em; color:#aaa; line-height:1.7; margin-bottom:16px; background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.05); padding:11px; }
+.modal-effect { font-size:0.8em; color:var(--green); line-height:1.6; background:rgba(0,255,136,0.04); border:1px solid rgba(0,255,136,0.12); padding:11px; margin-bottom:16px; }
+.modal-dmg { font-size:1.05em; color:var(--hp); font-family:var(--mono); font-weight:700; text-align:center; padding:10px; background:rgba(232,160,32,0.06); border:1px solid rgba(255,45,85,0.15); margin-bottom:16px; }
+.modal-use-btn { width:100%; background:transparent; border:1px solid var(--red); color:var(--red); padding:11px; cursor:pointer; text-transform:uppercase; font-weight:700; letter-spacing:3px; font-family:var(--title); font-size:0.82em; transition:all 0.25s; }
+.modal-use-btn:hover { background:var(--red); color:#fff; }
+.modal-unlock-tag { text-align:center; font-size:0.58em; color:#333; font-family:var(--mono); margin-top:8px; }
+</style>
+</head>
+<body>
+<div id="flash-effect"></div>
+<div class="toast" id="toast"></div>
+
+<div class="outer">
+<div class="main-row">
+
+<!-- ══════════ MAIN PANEL ══════════ -->
+<div class="main-panel">
+<div class="sys-window">
+ <div class="header-row">
+ <div class="header-title">Interface du Système</div>
+ <div class="class-badge" id="badge_class">ASSASSIN</div>
+ </div>
+
+ <!-- TOP -->
+ <div class="top-grid">
+ <div>
+ <div class="sec-title">🧾 Profil & Progression</div>
+ <div class="profile-box"><span class="label">Pseudo</span><input type="text" id="char_name" placeholder="Nom de l'élu..." style="font-size:1.05em;"></div>
+ <div style="display:flex;gap:8px;margin-bottom:4px;">
+ <div style="flex:1;"><span class="label">Niveau</span><input type="number" id="char_lv" value="1" readonly style="color:var(--red);font-size:1.3em;font-weight:700;"></div>
+ <div style="flex:2;"><span class="label">XP Requis</span><input type="text" id="next_lv_xp" value="100" readonly style="opacity:0.5;font-size:1.05em;"></div>
+ </div>
+ <div class="xp-row">
+ <div style="flex:2;"><span class="label">XP Cumulée</span><input type="number" id="char_xp" value="0" oninput="checkLevelUp()"></div>
+ <div style="flex:1;border-left:1px solid var(--red);padding-left:9px;"><span class="label" style="color:var(--red)">+ Gain</span><input type="number" id="gain_xp" placeholder="0" onkeypress="if(event.key==='Enter')addXP()"></div>
+ </div>
+ </div>
+
+ <div class="rank-center">
+ <span class="label">Rang Système</span>
+ <div id="rank_badge" class="rank-badge">F</div>
+ <div id="rank_title">Le Débutant</div>
+ </div>
+
+ <div>
+ <div class="sec-title">⚔️ Capacités de Combat</div>
+ <div class="combat-grid">
+ <div class="item-row"><span class="item-label">⚔️ ATK</span><input type="text" id="stat_atk" placeholder="1d8"></div>
+ <div class="item-row"><span class="item-label">🛡️ CA</span><input type="number" id="stat_def" value="0" readonly style="color:var(--gold);font-weight:700;"></div>
+ <div class="item-row"><span class="item-label">⚡ CRIT</span><input type="text" id="stat_crit" placeholder="5%"></div>
+ <div class="item-row"><span class="item-label">🏃 SPD</span><input type="text" id="stat_spd" placeholder="9m"></div>
+ </div>
+ <div class="quest-box"><span class="label">⚠️ Mission en cours</span><textarea id="quest_text" rows="2" placeholder="En attente de directives..."></textarea></div>
+ </div>
+ </div>
+
+ <!-- MID -->
+ <div class="mid-grid">
+ <div>
+ <div class="sec-title">❤️ Vitalité & Flux</div>
+ <div class="status-box">
+ <div class="bar-nums"><span class="label" style="color:var(--hp)">HP Actuels</span><span><input type="number" id="curHP" oninput="updateBars()" class="bar-cur" value="14"> / <input type="number" id="maxHP" readonly class="bar-max" value="14"></span></div>
+ <div class="bar-track"><div id="hpFill" class="bar-fill hp-fill"></div></div>
+ </div>
+ <div class="status-box">
+ <div class="bar-nums"><span class="label" style="color:var(--mp)">MP Actuels</span><span><input type="number" id="curMP" oninput="updateBars()" class="bar-cur" value="8"> / <input type="number" id="maxMP" readonly class="bar-max" value="8"></span></div>
+ <div class="bar-track"><div id="mpFill" class="bar-fill mp-fill"></div></div>
+ </div>
+ <div class="regen-row"><span class="label" style="color:var(--mp)">Regen / Tour</span><span id="mp_recov_val" style="font-weight:700;font-family:var(--mono);color:var(--mp)">+0</span></div>
+ </div>
+
+ <div id="stats_container">
+ <div class="sec-title">⚔️ Attributs Système</div>
+ <div class="attrs-grid">
+ <div class="attr-box"><span class="label">Force</span><input type="number" id="attr_for" value="2" readonly><button class="add-btn" onclick="distribute('attr_for')">+</button></div>
+ <div class="attr-box"><span class="label">Vitalité</span><input type="number" id="attr_vit" value="2" readonly><button class="add-btn" onclick="distribute('attr_vit')">+</button></div>
+ <div class="attr-box"><span class="label">Agilité</span><input type="number" id="attr_agi" value="5" readonly><button class="add-btn" onclick="distribute('attr_agi')">+</button></div>
+ <div class="attr-box"><span class="label">Esprit</span><input type="number" id="attr_spi" value="2" readonly><button class="add-btn" onclick="distribute('attr_spi')">+</button></div>
+ <div class="attr-box"><span class="label">Intelligence</span><input type="number" id="attr_int" value="2" readonly><button class="add-btn" onclick="distribute('attr_int')">+</button></div>
+ <div class="attr-box"><span class="label">Chance</span><input type="number" id="attr_luk" value="5" readonly><button class="add-btn" onclick="distribute('attr_luk')">+</button></div>
+ </div>
+ <div class="pts-banner">Points d'évolution : <span id="bonus_pts">0</span></div>
+ </div>
+ </div>
+
+ <!-- EQUIP + INV -->
+ <div class="mid-grid">
+ <div>
+ <div class="sec-title">🛡️ Inventaire Équipé</div>
+ <div class="equip-grid">
+ <div>
+ <div class="item-row"><span class="item-label">Main D.</span><input type="text" id="eq_mainD"></div>
+ <div class="item-row"><span class="item-label">Main G.</span><input type="text" id="eq_mainG"></div>
+ <div class="item-row"><span class="item-label">Acc. 1</span><input type="text" id="eq_acc1"></div>
+ <div class="item-row"><span class="item-label">Acc. 2</span><input type="text" id="eq_acc2"></div>
+ </div>
+ <div>
+ <div class="item-row"><span class="item-label">Tête</span><input type="text" id="eq_head"></div>
+ <div class="item-row"><span class="item-label">Torse</span><input type="text" id="eq_torso"></div>
+ <div class="item-row"><span class="item-label">Jambes</span><input type="text" id="eq_legs"></div>
+ <div class="item-row"><span class="item-label">Pieds</span><input type="text" id="eq_feet"></div>
+ </div>
+ </div>
+ </div>
+ <div>
+ <div class="sec-title">📦 Inventaire Dimensionnel</div>
+ <textarea id="inv_text" class="inv-textarea" rows="5" style="width:100%"></textarea>
+ <div style="text-align:right;margin-top:5px;"><span class="label">Crédits</span><input type="text" id="inv_gold" placeholder="0 GP" style="text-align:right;color:var(--gold);font-weight:700;width:120px;"></div>
+ </div>
+ </div>
+
+ <div class="action-row">
+ <button class="sys-btn" onclick="saveData()">💾 Sauvegarder</button>
+ <button class="sys-btn btn-turn" onclick="endTurn()">⏳ Fin du Tour</button>
+ <button class="sys-btn btn-rest" onclick="fullRest()">🌙 Repos Long</button>
+ <button class="sys-btn btn-reset" onclick="hardReset()">🗑️ Reset</button>
+ </div>
+</div>
+</div>
+
+<!-- ══════════ RIGHT PANEL ══════════ -->
+<div class="right-panel">
+ <div class="sys-window" style="padding:16px;">
+ <div class="panel-title">✦ Combat & Rage ✦</div>
+ <div class="panel-sub">Spécialisation guerrière</div>
+
+ <!-- Subclass section -->
+ <div class="sec-title purple" style="margin-bottom:10px;">🎭 Spécialisation</div>
+ <div id="subclass-section"></div>
+
+ <!-- Combat Log -->
+ <div class="sec-title" style="margin-top:14px;margin-bottom:6px;">📜 Journal de Combat</div>
+ <div class="cast-log" id="cast-log"><div class="log-entry" style="color:#2a1520;">— En attente d'actions —</div></div>
+ <div class="cd-section">
+ <div class="cd-section-title">⏳ Cooldowns Actifs</div>
+ <div class="cd-list" id="cd-list">
+ <div class="cd-empty">— Aucun cooldown actif —</div>
+ </div>
+ </div>
+ </div>
+</div>
+
+</div><!-- end main-row -->
+
+<!-- ══════════ ARCHIVE ══════════ -->
+<div class="archive-panel">
+<div class="sys-window" style="padding:20px;">
+ <div class="archive-hdr">
+ <div class="archive-title">📖 Archive des Compétences <span class="archive-count" id="archive-count">0 compétences</span></div>
+ <div class="arch-filters" id="arch-filter-row">
+ <button class="arch-filter active" onclick="archFilter('all',this)">Toutes</button>
+ <button class="arch-filter" onclick="archFilter('base',this)">⚔️ Base</button>
+ <button class="arch-filter" onclick="archFilter('protecteur',this)">🛡️ Protecteur</button>
+ <button class="arch-filter" onclick="archFilter('berserker',this)">🪓 Berserker</button>
+ <button class="arch-filter" onclick="archFilter('lancier',this)">🗡️ Lancier</button>
+ <button class="arch-filter" onclick="archFilter('sentinelle',this)">🏔️ Sentinelle</button>
+ </div>
+ </div>
+ <div id="archive-grid"></div>
+</div>
+</div>
+
+</div><!-- end outer -->
+
+<!-- ══════════ MODAL ══════════ -->
+<div class="modal-overlay" id="modal-overlay" onclick="closeModal(event)">
+<div class="modal-box" id="modal-box">
+ <div class="modal-header">
+ <button class="modal-close" onclick="closeModalDirect()">✕</button>
+ <div class="modal-icon-name">
+ <div class="modal-icon" id="modal-icon">⚔️</div>
+ <div>
+ <div class="modal-name" id="modal-name">—</div>
+ <div class="modal-group" id="modal-group">—</div>
+ </div>
+ </div>
+ </div>
+ <div class="modal-body">
+ <div class="modal-stat-grid">
+ <div class="modal-stat-box"><div class="label">Niveau</div><div class="val" id="modal-level" style="color:var(--gold)">—</div></div>
+ <div class="modal-stat-box"><div class="label">Coût Mana</div><div class="val" id="modal-cost" style="color:var(--mp)">—</div></div>
+ <div class="modal-stat-box"><div class="label">Débloqué niv.</div><div class="val" id="modal-unlock" style="color:var(--red)">—</div></div>
+ </div>
+ <div id="modal-dmg-section" style="display:none">
+ <div class="modal-section-title">⚔️ Dégâts</div>
+ <div class="modal-dmg" id="modal-dmg">—</div>
+ </div>
+ <div class="modal-section-title">📋 Description</div>
+ <div class="modal-desc" id="modal-desc">—</div>
+ <div id="modal-effect-section" style="display:none">
+ <div class="modal-section-title">✦ Effets</div>
+ <div class="modal-effect" id="modal-effect">—</div>
+ </div>
+ <button class="modal-use-btn" onclick="modalUseSkill()">⚡ Utiliser cette compétence</button>
+ <div class="modal-unlock-tag" id="modal-unlock-tag">—</div>
+ </div>
+</div>
+</div>
+
+<script>
+/* ══════════════════════════════════════════
+ CONFIG
+══════════════════════════════════════════ */
+const CLASSE_INFO = {
+ nom: 'GUERRIER',
+ statsBase: { for:5, vit:5, agi:2, spi:2, int:2, luk:2 }
+};
+
+/* ══════════════════════════════════════════
+ SKILL DATABASE
+ group: 'base' | subclass id
+ unlockAt: player level required
+══════════════════════════════════════════ */
+const SKILL_DB = [
+ /* BASE */
+ { id:"g1", name:"Frappe lourde", icon:"⚔️", group:"base", groupLabel:"Base", skillLevel:1, cost:3, dmg:"1d8", effect:"—", desc:"Attaque de base fiable. Fondation du Guerrier.", unlockAt:1 },
+ { id:"g2", name:"Parade", icon:"🛡️", group:"base", groupLabel:"Base", skillLevel:1, cost:5, dmg:"Contre 1d4", effect:"-50% dégâts reçus (1T)", desc:"Posture défensive avec contre-attaque automatique.", unlockAt:2 },
+ { id:"g3", name:"Coup fracassant", icon:"💥", group:"base", groupLabel:"Base", skillLevel:2, cost:12, dmg:"2d8", effect:"30% Déséquilibre (1T)", desc:"Frappe puissante pouvant déstabiliser la cible.", unlockAt:5 },
+ { id:"g4", name:"Défense renforcée", icon:"🪖", group:"base", groupLabel:"Base", skillLevel:2, cost:10, dmg:"3d6 bouclier", effect:"-2 dégâts reçus (2T)", desc:"Bouclier solide doublé d'une réduction fixe de dégâts.", unlockAt:7 },
+ { id:"g5", name:"Tourbillon", icon:"🌀", group:"base", groupLabel:"Base", skillLevel:3, cost:22, dmg:"4d6 AoE", effect:"—", desc:"Frappe tous les ennemis proches en un seul mouvement.", unlockAt:14 },
+ { id:"g6", name:"Charge", icon:"🏃", group:"base", groupLabel:"Base", skillLevel:3, cost:25, dmg:"3d8", effect:"Rapproche de la cible", desc:"Charge dévastatrice sur une cible distante.", unlockAt:17 },
+
+ /* PROTECTEUR */
+ { id:"pr1", name:"Provocation", icon:"😤", group:"protecteur", groupLabel:"Protecteur", skillLevel:2, cost:12, dmg:"—", effect:"Ennemis proches attaquent le guerrier (1T) +1d6 bouclier", desc:"Force tous les ennemis proches à se concentrer sur vous.", unlockAt:21 },
+ { id:"pr2", name:"Interception", icon:"🤝", group:"protecteur", groupLabel:"Protecteur", skillLevel:2, cost:10, dmg:"—", effect:"Prend 50% des dégâts d'un allié (1T) -20%", desc:"Se sacrifie partiellement pour protéger un allié ciblé.", unlockAt:22 },
+ { id:"pr3", name:"Bouclier levé", icon:"🛡️", group:"protecteur", groupLabel:"Protecteur", skillLevel:2, cost:15, dmg:"3d6 bouclier",effect:"+20% résistance (2T)", desc:"Bouclier massif octroyant une résistance accrue.", unlockAt:24 },
+ { id:"pr4", name:"Garde", icon:"🔒", group:"protecteur", groupLabel:"Protecteur", skillLevel:3, cost:22, dmg:"—", effect:"Redirige 50% des dégâts d'un allié (2T)", desc:"Protection prolongée d'un allié en absorbant ses dégâts.",unlockAt:28 },
+ { id:"pr5", name:"Coup de bouclier", icon:"💢", group:"protecteur", groupLabel:"Protecteur", skillLevel:3, cost:20, dmg:"3d6", effect:"Déséquilibre (1T)", desc:"Frappe avec le bouclier pour déstabiliser l'ennemi.", unlockAt:30 },
+ { id:"pr6", name:"Position défensive", icon:"⛩️", group:"protecteur", groupLabel:"Protecteur", skillLevel:3, cost:25, dmg:"—", effect:"-30% dégâts (2T) + alliés proches +1d6 bouclier", desc:"Posture défensive protégeant aussi les alliés adjacents.", unlockAt:33 },
+ { id:"pr7", name:"Mur vivant", icon:"🧱", group:"protecteur", groupLabel:"Protecteur", skillLevel:4, cost:35, dmg:"4d6 bouclier",effect:"Équipe -30% dégâts (2T)", desc:"Devient un bouclier humain pour toute l'équipe.", unlockAt:38 },
+ { id:"pr8", name:"Aura protectrice", icon:"✨", group:"protecteur", groupLabel:"Protecteur", skillLevel:4, cost:40, dmg:"—", effect:"Zone 2T : alliés +2d6 bouclier/tour, ennemis -20% dégâts",desc:"Aura de protection continue pour toute l'équipe.", unlockAt:41 },
+ { id:"pr9", name:"Ancrage", icon:"⚓", group:"protecteur", groupLabel:"Protecteur", skillLevel:4, cost:30, dmg:"—", effect:"-40% dégâts + immunité contrôle + déplacement (2T)", desc:"Ancrage total rendant le guerrier inébranlable.", unlockAt:44 },
+ { id:"pr10", name:"Forteresse", icon:"🏰", group:"protecteur", groupLabel:"Protecteur", skillLevel:5, cost:60, dmg:"6d6 bouclier",effect:"Équipe -50% dégâts (1T)", desc:"Protection absolue de toute l'équipe pendant 1 tour.", unlockAt:52 },
+ { id:"pr11", name:"Gardien absolu", icon:"👑", group:"protecteur", groupLabel:"Protecteur", skillLevel:5, cost:75, dmg:"8d6 bouclier",effect:"Redirige 50% des dégâts de l'équipe (1T)", desc:"Absorbe la moitié de tous les dégâts reçus par l'équipe.",unlockAt:56 },
+ { id:"pr12", name:"Dernier rempart", icon:"🌟", group:"protecteur", groupLabel:"Protecteur", skillLevel:5, cost:70, dmg:"—", effect:"2T : ne tombe pas sous 1 PV + alliés proches -30% dégâts",desc:"Grâce ultime rendant le guerrier et ses alliés quasi intouchables.",unlockAt:60 },
+
+ /* BERSERKER */
+ { id:"be1", name:"Rage", icon:"😡", group:"berserker", groupLabel:"Berserker", skillLevel:2, cost:12, dmg:"+2d6 dégâts", effect:"+2d6 (combat entier) -10% défense", desc:"Entre en rage amplifiant les dégâts mais réduisant la défense.", unlockAt:21 },
+ { id:"be2", name:"Entaille sauvage", icon:"🩸", group:"berserker", groupLabel:"Berserker", skillLevel:2, cost:10, dmg:"2d8", effect:"+1d6 si cible <70% PV", desc:"Frappe féroce, encore plus meurtrière sur cible affaiblie.", unlockAt:22 },
+ { id:"be3", name:"Cri de guerre frénétique",icon:"📢", group:"berserker", groupLabel:"Berserker", skillLevel:2, cost:15, dmg:"—", effect:"+1d6 dégâts +10% vitesse (2T), ennemis -10% résistance", desc:"Cri de guerre boostant les dégâts et affaiblissant les ennemis.",unlockAt:24 },
+ { id:"be4", name:"Frappe frénétique", icon:"💢", group:"berserker", groupLabel:"Berserker", skillLevel:3, cost:22, dmg:"4d8", effect:"Subit 1d6 dégâts (recul)", desc:"Frappe dévastatrice au prix de dégâts en retour.", unlockAt:28 },
+ { id:"be5", name:"Enchaînement brutal", icon:"⛓️", group:"berserker", groupLabel:"Berserker", skillLevel:3, cost:20, dmg:"2x2d6", effect:"Si crit : +1 attaque (2d6)", desc:"Double attaque déclenchant une troisième si coup critique.", unlockAt:30 },
+ { id:"be6", name:"Saignée", icon:"🔪", group:"berserker", groupLabel:"Berserker", skillLevel:3, cost:25, dmg:"3d6", effect:"Saignement 2d4/tour (2T) + soigne 1d6 PV", desc:"Entaille causant un saignement et volant une partie de la vie.", unlockAt:33 },
+ { id:"be7", name:"Carnage", icon:"💀", group:"berserker", groupLabel:"Berserker", skillLevel:4, cost:40, dmg:"6d6 AoE", effect:"+1d6 si <50% PV", desc:"Explosion de violence touchant tous les ennemis proches.", unlockAt:38 },
+ { id:"be8", name:"Frénésie", icon:"🔥", group:"berserker", groupLabel:"Berserker", skillLevel:4, cost:35, dmg:"+2d6 dégâts", effect:"2T : +2d6 +20% crit - subit 1d6/tour", desc:"État de frénésie amplifiant les dégâts au prix de la vie.", unlockAt:41 },
+ { id:"be9", name:"Coup écrasant", icon:"🪨", group:"berserker", groupLabel:"Berserker", skillLevel:4, cost:30, dmg:"5d8", effect:"Ignore 50% armure + si <50% PV : +2d6", desc:"Frappe brisant l'armure, encore plus mortelle sur cible faible.",unlockAt:44 },
+ { id:"be10", name:"Furie incontrôlable", icon:"👹", group:"berserker", groupLabel:"Berserker", skillLevel:5, cost:70, dmg:"+3d6 dégâts", effect:"2T : attaque 2x - -20% défense", desc:"Furie totale doublant les attaques mais laissant vulnérable.", unlockAt:52 },
+ { id:"be11", name:"Exécution sanguinaire", icon:"☠️", group:"berserker", groupLabel:"Berserker", skillLevel:5, cost:75, dmg:"10d6", effect:"+5d6 si cible <30% PV", desc:"Frappe finale d'une violence extrême sur les cibles agonisantes.",unlockAt:56 },
+ { id:"be12", name:"Berserk ultime", icon:"🌋", group:"berserker", groupLabel:"Berserker", skillLevel:5, cost:60, dmg:"+4d6 dégâts", effect:"2T : +30% vitesse + immunité contrôle - 2d6/tour", desc:"Forme ultime : puissance absolue au prix de la vie propre.", unlockAt:60 },
+
+ /* LANCIER */
+ { id:"la1", name:"Frappe perçante", icon:"🏹", group:"lancier", groupLabel:"Lancier", skillLevel:2, cost:12, dmg:"3d6", effect:"Ignore 25% armure", desc:"Attaque précise perçant une partie de l'armure ennemie.", unlockAt:21 },
+ { id:"la2", name:"Balayage circulaire",icon:"🌀", group:"lancier", groupLabel:"Lancier", skillLevel:2, cost:10, dmg:"2d6 AoE", effect:"Repousse les ennemis proches", desc:"Frappe en arc repoussant tous les ennemis adjacents.", unlockAt:22 },
+ { id:"la3", name:"Garde longue", icon:"🛡️", group:"lancier", groupLabel:"Lancier", skillLevel:2, cost:15, dmg:"2d6 bouclier",effect:"Ennemis qui approchent : 1d6 (2T)", desc:"Posture à portée infligeant des dégâts aux ennemis qui avancent.",unlockAt:24 },
+ { id:"la4", name:"Balayage", icon:"↔️", group:"lancier", groupLabel:"Lancier", skillLevel:3, cost:22, dmg:"4d6 ligne", effect:"Touche plusieurs ennemis alignés", desc:"Frappe horizontale frappant tous les ennemis en ligne.", unlockAt:28 },
+ { id:"la5", name:"Percée", icon:"➡️", group:"lancier", groupLabel:"Lancier", skillLevel:3, cost:20, dmg:"3d8", effect:"Traverse la cible + repositionnement + ignore 25% armure", desc:"Charge traversant la cible et se repositionnant derrière.", unlockAt:30 },
+ { id:"la6", name:"Empalement", icon:"📍", group:"lancier", groupLabel:"Lancier", skillLevel:3, cost:25, dmg:"4d8", effect:"Immobilisation (1T)", desc:"Empalation clouant la cible au sol pour un tour.", unlockAt:33 },
+ { id:"la7", name:"Danse de la lance", icon:"💃", group:"lancier", groupLabel:"Lancier", skillLevel:4, cost:40, dmg:"5x1d6", effect:"Réparti sur 1 ou plusieurs ennemis", desc:"Série de 5 frappes précises librement distribuées.", unlockAt:38 },
+ { id:"la8", name:"Ligne de mort", icon:"⚡", group:"lancier", groupLabel:"Lancier", skillLevel:4, cost:35, dmg:"5d6 ligne",effect:"Ignore 50% armure", desc:"Frappe dévastatrice en ligne perçant toute armure.", unlockAt:41 },
+ { id:"la9", name:"Zone de contrôle", icon:"🎯", group:"lancier", groupLabel:"Lancier", skillLevel:4, cost:30, dmg:"2d6", effect:"Zone 2T : ennemis ralentis + 2d6 si entrée", desc:"Établit une zone de contrôle pénalisant tout ennemi entrant.", unlockAt:44 },
+ { id:"la10", name:"Percée totale", icon:"💫", group:"lancier", groupLabel:"Lancier", skillLevel:5, cost:65, dmg:"8d6", effect:"Traverse tous les ennemis en ligne + repositionne", desc:"Charge ultime traversant toute une ligne d'ennemis.", unlockAt:52 },
+ { id:"la11", name:"Jugement du lancier",icon:"⚖️", group:"lancier", groupLabel:"Lancier", skillLevel:5, cost:70, dmg:"10d8", effect:"+2d6 si cible éloignée", desc:"Frappe précision absolue, encore plus mortelle à distance.", unlockAt:56 },
+ { id:"la12", name:"Tempête de lances", icon:"🌩️", group:"lancier", groupLabel:"Lancier", skillLevel:5, cost:75, dmg:"8d6 AoE", effect:"Zone 2T : 3d6/tour", desc:"Déluge de lances créant une zone de destruction continue.", unlockAt:60 },
+
+ /* SENTINELLE */
+ { id:"se1", name:"Frappe écrasante", icon:"🔨", group:"sentinelle", groupLabel:"Sentinelle", skillLevel:2, cost:12, dmg:"3d8", effect:"Déséquilibre (1T)", desc:"Frappe lourde renversant la cible.", unlockAt:21 },
+ { id:"se2", name:"Posture lourde", icon:"🪨", group:"sentinelle", groupLabel:"Sentinelle", skillLevel:2, cost:10, dmg:"—", effect:"-30% dégâts subis -20% vitesse suppl. (2T)", desc:"Posture défensive extrême réduisant fortement les dégâts.", unlockAt:22 },
+ { id:"se3", name:"Provocation massive", icon:"😤", group:"sentinelle", groupLabel:"Sentinelle", skillLevel:2, cost:15, dmg:"—", effect:"Attire ennemis proches, force à attaquer la Sentinelle (1T)", desc:"Attire tous les ennemis proches sur vous.", unlockAt:24 },
+ { id:"se4", name:"Ancrage", icon:"⚓", group:"sentinelle", groupLabel:"Sentinelle", skillLevel:3, cost:20, dmg:"—", effect:"Immobile 2T : -40% dégâts + immunité contrôle + déplacement", desc:"Ancrage total rendant la Sentinelle inébranlable.", unlockAt:28 },
+ { id:"se5", name:"Onde de choc", icon:"💥", group:"sentinelle", groupLabel:"Sentinelle", skillLevel:3, cost:22, dmg:"4d6 AoE", effect:"Déséquilibre (1T)", desc:"Onde de choc renversant tous les ennemis dans un rayon.", unlockAt:30 },
+ { id:"se6", name:"Écrasement", icon:"🏔️", group:"sentinelle", groupLabel:"Sentinelle", skillLevel:3, cost:25, dmg:"4d8", effect:"-50% vitesse ennemi (1T)", desc:"Frappe titanesque paralysant presque la cible.", unlockAt:33 },
+ { id:"se7", name:"Mur de fer", icon:"🧱", group:"sentinelle", groupLabel:"Sentinelle", skillLevel:4, cost:35, dmg:"5d6 bouclier",effect:"Alliés derrière -25% dégâts (2T)", desc:"Crée un rempart de fer protégeant les alliés dans son dos.", unlockAt:38 },
+ { id:"se8", name:"Tremblement", icon:"🌋", group:"sentinelle", groupLabel:"Sentinelle", skillLevel:4, cost:40, dmg:"6d6 AoE", effect:"Ralentissement + déséquilibre (1T)", desc:"Frappe le sol créant un tremblement frappant tous les ennemis.", unlockAt:41 },
+ { id:"se9", name:"Zone d'écrasement", icon:"⭕", group:"sentinelle", groupLabel:"Sentinelle", skillLevel:4, cost:30, dmg:"2d6/tour", effect:"Zone 2T : ennemis ralentis", desc:"Établit une zone écrasante ralentissant et blessant en continu.", unlockAt:44 },
+ { id:"se10", name:"Jugement du titan", icon:"👊", group:"sentinelle", groupLabel:"Sentinelle", skillLevel:5, cost:70, dmg:"10d8", effect:"Stun (1T)", desc:"Frappe titanesque assommant totalement la cible.", unlockAt:52 },
+ { id:"se11", name:"Bastion vivant", icon:"🏯", group:"sentinelle", groupLabel:"Sentinelle", skillLevel:5, cost:60, dmg:"—", effect:"2T : -50% dégâts + alliés proches -30%", desc:"Devient un bastion vivant protégeant toute la zone.", unlockAt:56 },
+ { id:"se12", name:"Cataclysme défensif", icon:"🌊", group:"sentinelle", groupLabel:"Sentinelle", skillLevel:5, cost:75, dmg:"8d6 AoE", effect:"Attire ennemis + déséquilibre + slow (1T)", desc:"Attire et écrase tous les ennemis dans un cataclysme final.", unlockAt:60 },
+];
+
+const SUBCLASS_DB = {
+ protecteur: {
+ id:"protecteur", name:"Protecteur", icon:"🛡️",
+ color:"#60aaff", border:"rgba(96,170,255,0.5)", bg:"rgba(96,170,255,0.06)",
+ desc:"Tank pur — Protection des alliés — Contrôle ennemi",
+ passif:"Passif : Rempart vivant — quand attaqué : gagne 1d6 bouclier +20% résistance",
+ },
+ berserker: {
+ id:"berserker", name:"Berserker", icon:"🪓",
+ color:"#ff4400", border:"rgba(255,68,0,0.5)", bg:"rgba(255,68,0,0.07)",
+ desc:"DPS agressif — Gameplay risqué — Scaling avec PV bas",
+ passif:"Passif : Rage sanguinaire — si <50% PV : +2d6 dégâts, -10% défense",
+ },
+ lancier: {
+ id:"lancier", name:"Lancier", icon:"🗡️",
+ color:"#c8e060", border:"rgba(200,224,96,0.5)", bg:"rgba(200,224,96,0.06)",
+ desc:"Combat mi-distance — Précision — Contrôle en ligne",
+ passif:"Passif : Allonge parfaite — peut attaquer sans être adjacent, +1d6 sur ennemis non adjacents",
+ },
+ sentinelle: {
+ id:"sentinelle", name:"Sentinelle", icon:"🏔️",
+ color:"#aaaaaa", border:"rgba(180,180,180,0.5)", bg:"rgba(180,180,180,0.06)",
+ desc:"Tank lourd — Contrôle de zone — Lent mais indestructible",
+ passif:"Passif : Armure lourde — +20% résistance, -20% vitesse, immunité aux petits déplacements",
+ },
+};
+
+const SUBCLASS_UNLOCK_LEVEL = 20;
+const LEVEL_META = {
+ 1:{label:'Niveau I', name:'Initié', color:'#999', border:'rgba(140,140,140,0.4)'},
+ 2:{label:'Niveau II', name:'Apprenti', color:'#5bc4ff', border:'rgba(91,196,255,0.4)'},
+ 3:{label:'Niveau III',name:'Adepte', color:'#80ff80', border:'rgba(128,255,128,0.4)'},
+ 4:{label:'Niveau IV', name:'Expert', color:'#ffd700', border:'rgba(255,215,0,0.4)'},
+ 5:{label:'Niveau V', name:'Maître', color:'#ff80ff', border:'rgba(255,128,255,0.4)'},
+};
+
+/* ══════════════════════════════════════════
+ STATE
+══════════════════════════════════════════ */
+const xpCosts=[100,175,250,325,400,475,550,625,700,1000,1150,1300,1450,1600,1750,1900,2050,2200,2350,2500,2650,2800,2950,3100,3750,4000,4250,4500,4750,5000,5250,5500,5750,6000,6250,6500,6750,7000,7250,8000,8250,8500,8750,9000,9250,9500,9750,10000,10250,10500,10750,11000,11250,11500,11750,12000,12250,12500,12750,13500,14000,14500,15000,15500,16000,16500,17000,17500,18000,18500,19000,19500,20000,20500,22000,22750,23500,24250,25000,25750,26500,27250,28000,28750,29500,30250,31000,31750,32500,35000,36000,37000,38000,39000,40000,41000,42000,43000,44000,45000];
+
+let bonusPoints = 0;
+let playerLevel = 1;
+let chosenSubclass = null; // null | 'protecteur' | 'berserker' | 'lancier' | 'sentinelle'
+let pendingSubclass = null;
+let archiveFilter = 'all';
+let modalSkillId = null;
+let cooldowns = {};
+
+/* ══════════════════════════════════════════
+ UNLOCK SYSTEM
+══════════════════════════════════════════ */
+function getUnlockedSkills() {
+ return SKILL_DB.filter(s => {
+ if (s.group === 'base') return s.unlockAt <= playerLevel;
+ // Subclass skills: only if chosen and matching, and level ok
+ if (!chosenSubclass) return false;
+ return s.group === chosenSubclass && s.unlockAt <= playerLevel;
+ });
+}
+
+function getAvailableSkills() {
+ // Skills that will be unlocked as player levels (for preview purposes)
+ return SKILL_DB.filter(s => s.group === 'base' || s.group === chosenSubclass);
+}
+
+/* ══════════════════════════════════════════
+ SUBCLASS UI
+══════════════════════════════════════════ */
+function renderSubclassSection() {
+ const section = document.getElementById('subclass-section');
+
+ if (chosenSubclass) {
+ const sub = SUBCLASS_DB[chosenSubclass];
+ section.innerHTML = `
+ <div class="subclass-chosen" style="border-color:${sub.border};background:${sub.bg}">
+ <div style="font-size:1.8em;margin-bottom:4px;">${sub.icon}</div>
+ <div class="subclass-chosen-name" style="color:${sub.color}">${sub.name}</div>
+ <div class="subclass-chosen-passif">${sub.passif}</div>
+ </div>`;
+ return;
+ }
+
+ if (playerLevel < SUBCLASS_UNLOCK_LEVEL) {
+ const pct = (playerLevel / SUBCLASS_UNLOCK_LEVEL) * 100;
+ section.innerHTML = `
+ <div class="subclass-locked">
+ <div class="subclass-locked-text">Spécialisation disponible au</div>
+ <div class="subclass-locked-lv">Niveau ${SUBCLASS_UNLOCK_LEVEL}</div>
+ <div class="subclass-locked-bar"><div class="subclass-locked-bar-fill" style="width:${pct}%"></div></div>
+ <div style="font-size:0.58em;color:#4a3010;font-family:var(--mono);">Niv. ${playerLevel} / ${SUBCLASS_UNLOCK_LEVEL}</div>
+ </div>`;
+ return;
+ }
+
+ // Pending confirmation
+ if (pendingSubclass) {
+ const sub = SUBCLASS_DB[pendingSubclass];
+ section.innerHTML = `
+ <div class="subclass-confirm" style="border-color:${sub.border};background:${sub.bg}">
+ <div class="subclass-confirm-icon">${sub.icon}</div>
+ <div class="subclass-confirm-name" style="color:${sub.color}">${sub.name}</div>
+ <div class="subclass-confirm-desc">${sub.desc}</div>
+ <div class="subclass-confirm-passif">${sub.passif}</div>
+ <div class="subclass-confirm-warning">⚠ Ce choix est définitif et irréversible</div>
+ <div class="subclass-confirm-btns">
+ <button class="subclass-confirm-yes" onclick="confirmSubclass()" style="border-color:${sub.border};color:${sub.color}">✓ Confirmer</button>
+ <button class="subclass-confirm-no" onclick="cancelSubclass()">✕ Annuler</button>
+ </div>
+ </div>`;
+ return;
+ }
+
+ // Choice available
+ section.innerHTML = `
+ <div style="font-size:0.65em;color:var(--red);text-align:center;letter-spacing:2px;margin-bottom:10px;text-transform:uppercase;">Choisissez votre voie</div>
+ <div class="subclass-choice">
+ ${Object.values(SUBCLASS_DB).map(sub => `
+ <div class="subclass-btn" onclick="chooseSubclass('${sub.id}')" style="border-color:${sub.border}">
+ <div class="subclass-btn-name">${sub.icon} ${sub.name}</div>
+ <div class="subclass-btn-desc" style="color:${sub.color}">${sub.desc}</div>
+ </div>
+ `).join('')}
+ </div>`;
+}
+
+function chooseSubclass(subId) {
+ pendingSubclass = subId;
+ renderSubclassSection();
+}
+
+function confirmSubclass() {
+ if (!pendingSubclass) return;
+ chosenSubclass = pendingSubclass;
+ pendingSubclass = null;
+ renderSubclassSection();
+ renderArchive();
+ const sub = SUBCLASS_DB[chosenSubclass];
+ addLog(`🎭 Voie choisie : ${sub.name}`, 'log-sub');
+ showToast(`${sub.icon} ${sub.name} — Voie choisie`, 'sub');
+ saveData();
+}
+
+function cancelSubclass() {
+ pendingSubclass = null;
+ renderSubclassSection();
+}
+
+/* ══════════════════════════════════════════
+ ARCHIVE
+══════════════════════════════════════════ */
+function renderArchive() {
+ const grid = document.getElementById('archive-grid');
+ const countEl = document.getElementById('archive-count');
+ grid.innerHTML = '';
+
+ const unlocked = getUnlockedSkills();
+ let filtered;
+ if (archiveFilter === 'base') filtered = unlocked.filter(s => s.group === 'base');
+ else if (archiveFilter === 'all') filtered = unlocked;
+ else filtered = unlocked.filter(s => s.group === archiveFilter);
+
+ countEl.textContent = unlocked.length + ' compétence' + (unlocked.length > 1 ? 's' : '') + ' débloquée' + (unlocked.length > 1 ? 's' : '');
+
+ if (filtered.length === 0) {
+ const msg = archiveFilter !== 'all' && archiveFilter !== 'base' && !chosenSubclass
+ ? 'CHOISISSEZ UNE SOUS-CLASSE AU NIVEAU 20<br><span style="font-size:0.8em;color:#1a0810;">Pour débloquer les compétences de spécialisation</span>'
+ : 'AUCUNE COMPÉTENCE DÉBLOQUÉE';
+ grid.innerHTML = `<div class="archive-empty">${msg}</div>`;
+ return;
+ }
+
+ // Group: base first, then subclass
+ const GROUPS_ORDER = (archiveFilter !== 'all' && archiveFilter !== 'base')
+ ? [archiveFilter]
+ : ['base', ...(chosenSubclass ? [chosenSubclass] : [])];
+ const GROUP_META = {
+ base: { name:'Compétences de Base', icon:'⚔️', color:'#e8a020', border:'rgba(232,160,32,0.5)', bg:'rgba(232,160,32,0.06)', passif:'Disponible pour tous les Assassins' },
+ ...Object.fromEntries(Object.entries(SUBCLASS_DB).map(([k,v]) => [k, { name:v.name, icon:v.icon, color:v.color, border:v.border, bg:v.bg, passif:v.passif }]))
+ };
+
+ GROUPS_ORDER.forEach(groupId => {
+ const groupSkills = filtered.filter(s => s.group === groupId);
+ if (!groupSkills.length) return;
+ const meta = GROUP_META[groupId];
+
+ const group = document.createElement('div');
+ group.className = 'arch-skill-group';
+
+ const header = document.createElement('div');
+ header.className = 'arch-group-header';
+ header.style.borderLeftColor = meta.color;
+ header.style.color = meta.color;
+ header.style.background = meta.bg;
+ header.innerHTML = `
+ <span class="arch-group-header-icon">${meta.icon}</span>
+ <span class="arch-group-header-name">${meta.name}</span>
+ <span class="arch-group-count">${groupSkills.length} compétence${groupSkills.length > 1 ? 's' : ''}</span>
+ <span class="arch-group-passif" style="color:${meta.color}">${meta.passif}</span>`;
+ group.appendChild(header);
+
+ // Group by skill level
+ const levels = [...new Set(groupSkills.map(s => s.skillLevel))].sort((a,b) => a-b);
+ levels.forEach(lv => {
+ const lvMeta = LEVEL_META[lv];
+ const lvSkills = groupSkills.filter(s => s.skillLevel === lv);
+
+ const lvHeader = document.createElement('div');
+ lvHeader.className = 'arch-level-hdr';
+ lvHeader.innerHTML = `
+ <span class="arch-level-pill lvl-${lv}" style="color:${lvMeta.color};border-color:${lvMeta.border}">${lvMeta.label}</span>
+ <span class="arch-level-label" style="color:${lvMeta.color}">${lvMeta.name}</span>
+ <div class="arch-level-line" style="background:${lvMeta.color}"></div>`;
+
+ const row = document.createElement('div');
+ row.className = 'arch-cards-row';
+
+ lvSkills.forEach(skill => {
+ const card = document.createElement('div');
+ card.className = 'arch-card';
+ card.dataset.id = skill.id;
+ card.onclick = e => { if (!e.target.closest('.arch-use-btn')) openModal(skill.id); };
+
+ card.innerHTML = `
+ <div class="arch-card-stripe" style="background:linear-gradient(90deg,${meta.color},transparent)"></div>
+ <div class="arch-card-inner">
+ <div class="arch-card-level-badge">
+ <span class="arch-lvl-num" style="color:${lvMeta.color};border-color:${lvMeta.border}">${lvMeta.label}</span>
+ <span class="arch-lvl-name" style="color:${lvMeta.color}">${lvMeta.name}</span>
+ </div>
+ <div class="arch-card-top">
+ <div class="arch-card-icon">${skill.icon}</div>
+ <div class="arch-card-title">
+ <div class="arch-card-name">${skill.name}</div>
+ <div class="arch-card-group-tag" style="color:${meta.color}">${skill.groupLabel}</div>
+ </div>
+ </div>
+ <div class="arch-card-stats">
+ <div class="arch-stat-row"><span class="arch-stat-label">💧 Mana</span><span class="arch-stat-val" style="color:var(--mp)">${skill.cost} MP</span></div>
+ ${skill.dmg !== '—' ? `<div class="arch-stat-row"><span class="arch-stat-label">⚔️ Dégâts</span><span class="arch-stat-val" style="color:var(--hp)">${skill.dmg}</span></div>` : ''}
+ ${skill.effect !== '—' ? `<div class="arch-stat-row"><span class="arch-stat-label">✦ Effet</span><span class="arch-stat-val" style="color:var(--green);font-size:0.55em">${skill.effect}</span></div>` : ''}
+ </div>
+ <div class="arch-card-desc">${skill.desc}</div>
+ <div class="arch-card-footer">
+ <button class="arch-use-btn ${cooldowns[skill.id] > 0 ? 'arch-btn-cd' : ''}"
+ onclick="useSkillFromArchive('${skill.id}',event)">
+ ${cooldowns[skill.id] > 0 ? '⏳ ' + cooldowns[skill.id] + 'T' : '⚡ Utiliser'}
+ </button>
+ <span class="arch-detail-hint">Détail →</span>
+ </div>
+ </div>`;
+ row.appendChild(card);
+ });
+
+ const lvGroup = document.createElement('div');
+ lvGroup.className = 'arch-level-group';
+ lvGroup.appendChild(lvHeader);
+ lvGroup.appendChild(row);
+ group.appendChild(lvGroup);
+ });
+
+ grid.appendChild(group);
+ });
+}
+
+function archFilter(type, btn) {
+ archiveFilter = type;
+ document.querySelectorAll('.arch-filter').forEach(b => b.classList.remove('active'));
+ btn.classList.add('active');
+ renderArchive();
+}
+
+/* ══════════════════════════════════════════
+ USE SKILL (consume mana, log it)
+══════════════════════════════════════════ */
+const CD_BY_LEVEL = { 1:1, 2:2, 3:3, 4:4, 5:5 };
+
+function renderCooldowns() {
+ const list = document.getElementById('cd-list');
+ if (!list) return;
+ const active = Object.entries(cooldowns).filter(([,v]) => v > 0);
+ if (active.length === 0) {
+ list.innerHTML = '<div class="cd-empty">— Aucun cooldown actif —</div>';
+ return;
+ }
+ list.innerHTML = '';
+ active.forEach(([sid, turns]) => {
+ const skill = SKILL_DB.find(s => s.id === sid);
+ if (!skill) return;
+ const maxCd = CD_BY_LEVEL[skill.skillLevel] || 1;
+ const pct = Math.round((turns / maxCd) * 100);
+ const div = document.createElement('div');
+ div.className = 'cd-item';
+ div.style.setProperty('--cd-pct', pct);
+ div.innerHTML = '<span class="cd-item-name"><span class="cd-item-icon">' + skill.icon + '</span>' + skill.name + '</span><span class="cd-item-turns">' + turns + 'T</span>';
+ list.appendChild(div);
+ });
+}
+
+function useSkill(skillId) {
+ const skill = SKILL_DB.find(s => s.id === skillId);
+ if (!skill) return;
+ if (cooldowns[skillId] && cooldowns[skillId] > 0) {
+ showToast(`⏳ ${cooldowns[skillId]} tour(s) restant(s) !`, 'error');
+ addLog(`Échec — ${skill.name} (cooldown : ${cooldowns[skillId]}T)`, 'log-error');
+ return;
+ }
+ const curMPEl = document.getElementById('curMP');
+ const curMP = parseInt(curMPEl.value) || 0;
+ if (curMP < skill.cost) {
+ showToast('❌ Mana insuffisant !', 'error');
+ addLog(`Échec — ${skill.name} (mana insuffisant)`, 'log-error');
+ return;
+ }
+ curMPEl.value = curMP - skill.cost;
+ updateBars();
+ const cd = CD_BY_LEVEL[skill.skillLevel] || 1;
+ cooldowns[skillId] = cd;
+ const dmgText = skill.dmg !== '—' ? ` ⚔️${skill.dmg}` : '';
+ const effText = skill.effect !== '—' ? ` | ${skill.effect}` : '';
+ addLog(`⚡ ${skill.name}${dmgText}${effText} (−${skill.cost} MP) [CD:${cd}T]`, 'log-skill');
+ showToast(`${skill.icon} ${skill.name} utilisée !`, 'success');
+ renderCooldowns();
+ renderArchive();
+}
+
+function useSkillFromArchive(skillId, e) { e.stopPropagation(); useSkill(skillId); }
+function modalUseSkill() { if (modalSkillId) { useSkill(modalSkillId); } }
+
+/* ══════════════════════════════════════════
+ MODAL
+══════════════════════════════════════════ */
+function openModal(skillId) {
+ const skill = SKILL_DB.find(s => s.id === skillId);
+ if (!skill) return;
+ modalSkillId = skillId;
+
+ const meta = skill.group === 'base'
+ ? { color:'#ff2d55' }
+ : SUBCLASS_DB[skill.group] || { color:'#fff' };
+ const col = meta.color;
+ const lvMeta = LEVEL_META[skill.skillLevel];
+
+ document.getElementById('modal-icon').textContent = skill.icon;
+ document.getElementById('modal-name').textContent = skill.name;
+ document.getElementById('modal-group').innerHTML = `<span style="color:${col}">${skill.groupLabel}</span> &nbsp;·&nbsp; <span style="color:${lvMeta.color}">${lvMeta.label} — ${lvMeta.name}</span>`;
+ document.getElementById('modal-level').textContent = `Niv.${skill.skillLevel} — ${lvMeta.name}`;
+ document.getElementById('modal-cost').textContent = skill.cost + ' MP';
+ document.getElementById('modal-unlock').textContent = 'Niv. ' + skill.unlockAt;
+
+ const dmgSection = document.getElementById('modal-dmg-section');
+ if (skill.dmg !== '—') { dmgSection.style.display='block'; document.getElementById('modal-dmg').textContent = skill.dmg; }
+ else dmgSection.style.display = 'none';
+
+ document.getElementById('modal-desc').textContent = skill.desc;
+
+ const effSection = document.getElementById('modal-effect-section');
+ if (skill.effect !== '—') { effSection.style.display='block'; document.getElementById('modal-effect').textContent = skill.effect; }
+ else effSection.style.display = 'none';
+
+ document.getElementById('modal-unlock-tag').textContent = `Débloqué au niveau joueur ${skill.unlockAt}`;
+
+ document.getElementById('modal-overlay').classList.add('open');
+}
+function closeModal(e) { if (e.target === document.getElementById('modal-overlay')) closeModalDirect(); }
+function closeModalDirect() { document.getElementById('modal-overlay').classList.remove('open'); modalSkillId = null; }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModalDirect(); });
+
+/* ══════════════════════════════════════════
+ UNLOCK NOTIFICATIONS
+══════════════════════════════════════════ */
+function checkNewUnlocks(oldLv, newLv) {
+ const newBase = SKILL_DB.filter(s => s.group === 'base' && s.unlockAt > oldLv && s.unlockAt <= newLv);
+ newBase.forEach(s => addLog(`✦ Compétence débloquée : ${s.name}`, 'log-level'));
+
+ if (chosenSubclass) {
+ const newSub = SKILL_DB.filter(s => s.group === chosenSubclass && s.unlockAt > oldLv && s.unlockAt <= newLv);
+ newSub.forEach(s => addLog(`✦ Compétence débloquée : ${s.name}`, 'log-level'));
+ if (newBase.length + newSub.length > 0) showToast(`✨ ${newBase.length + newSub.length} compétence(s) débloquée(s) !`, 'success');
+ } else {
+ if (newBase.length > 0) showToast(`✨ ${newBase.length} compétence(s) débloquée(s) !`, 'success');
+ }
+
+ if (oldLv < SUBCLASS_UNLOCK_LEVEL && newLv >= SUBCLASS_UNLOCK_LEVEL) {
+ addLog('🎭 Voie de spécialisation disponible !', 'log-sub');
+ showToast('🎭 Choisissez votre sous-classe !', 'sub');
+ renderSubclassSection();
+ }
+}
+
+/* ══════════════════════════════════════════
+ CORE STATS
+══════════════════════════════════════════ */
+function updateCalculatedStats() {
+ const vit = parseInt(document.getElementById('attr_vit').value) || 0;
+ document.getElementById('maxHP').value = 10 + (vit * 2);
+ document.getElementById('stat_def').value = Math.floor(vit / 10);
+ const spi = parseInt(document.getElementById('attr_spi').value) || 0;
+ document.getElementById('maxMP').value = spi * 4;
+ updateBars();
+}
+
+function distribute(attrId) {
+ if (bonusPoints > 0) {
+ const el = document.getElementById(attrId);
+ el.value = parseInt(el.value) + 1;
+ bonusPoints--;
+ updateUI(); updateCalculatedStats();
+ }
+}
+
+function addXP() {
+ const g = document.getElementById('gain_xp');
+ const x = document.getElementById('char_xp');
+ x.value = (parseInt(x.value)||0) + (parseInt(g.value)||0);
+ g.value = '';
+ checkLevelUp();
+}
+
+function checkLevelUp() {
+ let xp = parseInt(document.getElementById('char_xp').value) || 0;
+ let lv = parseInt(document.getElementById('char_lv').value) || 1;
+ const oldLv = lv;
+ let leveledUp = false;
+ let cost = xpCosts[lv-1];
+
+ while (cost && xp >= cost && lv < 100) {
+ xp -= cost; lv++; leveledUp = true;
+ ['attr_for','attr_vit','attr_agi','attr_spi','attr_int','attr_luk'].forEach(id => {
+ const el = document.getElementById(id);
+ if (el) el.value = parseInt(el.value)+1;
+ });
+ bonusPoints += 2;
+ cost = xpCosts[lv-1];
+ }
+
+ document.getElementById('char_xp').value = xp;
+ document.getElementById('char_lv').value = lv;
+ document.getElementById('next_lv_xp').value = cost || 'MAX';
+ playerLevel = lv;
+
+ if (leveledUp) {
+ triggerLevelUpEffect();
+ updateRank(lv);
+ addLog(`✦ NIVEAU ${lv} ATTEINT ! +2 points d'évolution`, 'log-level');
+ checkNewUnlocks(oldLv, lv);
+ renderSubclassSection();
+ renderArchive();
+ }
+ updateUI(); updateCalculatedStats();
+}
+
+function triggerLevelUpEffect() {
+ const flash = document.getElementById('flash-effect');
+ flash.style.animation='none'; flash.offsetHeight;
+ flash.style.animation='lvlFlash 1s ease-out';
+ document.getElementById('curHP').value = document.getElementById('maxHP').value;
+ document.getElementById('curMP').value = document.getElementById('maxMP').value;
+}
+
+function updateUI() {
+ document.getElementById('bonus_pts').innerText = bonusPoints;
+ const c = document.getElementById('stats_container');
+ if (bonusPoints > 0) c.classList.add('can-add'); else c.classList.remove('can-add');
+}
+
+function updateRank(lv) {
+ const b = document.getElementById('rank_badge'), t = document.getElementById('rank_title');
+ let r='F', title='Le Débutant', c='#888';
+ if (lv>=91){r='S';title='Le Monarque';c='#ff00ff';}
+ else if(lv>=76){r='A';title='Le Maître';c='#ff4400';}
+ else if(lv>=61){r='B';title="L'Élite";c='#ffcc00';}
+ else if(lv>=41){r='C';title='Le Pilier';c='#00ff88';}
+ else if(lv>=26){r='D';title="L'Expert local";c='#00d4ff';}
+ else if(lv>=11){r='E';title='Le Chasseur Certifié';c='#fff';}
+ b.innerText=r; b.style.color=c; b.style.borderColor=c; b.style.boxShadow=`0 0 20px ${c},0 0 40px ${c}40`;
+ t.innerText=title; t.style.color=c;
+}
+
+function updateBars() {
+ const cHP=parseInt(document.getElementById('curHP').value)||0, mHP=parseInt(document.getElementById('maxHP').value)||1;
+ document.getElementById('hpFill').style.width=Math.min((cHP/mHP)*100,100)+'%';
+ const cMP=parseInt(document.getElementById('curMP').value)||0, mMP=parseInt(document.getElementById('maxMP').value)||1;
+ document.getElementById('mpFill').style.width=Math.min((cMP/mMP)*100,100)+'%';
+ document.getElementById('mp_recov_val').innerText='+'+Math.round(mMP*0.10);
+}
+
+function endTurn() {
+ const mMP=parseInt(document.getElementById('maxMP').value)||0;
+ const cMP=parseInt(document.getElementById('curMP').value)||0;
+ const rec=Math.round(mMP*0.10);
+ document.getElementById('curMP').value=Math.min(cMP+rec,mMP);
+ updateBars();
+ let expired = [];
+ Object.keys(cooldowns).forEach(sid => {
+ cooldowns[sid]--;
+ if (cooldowns[sid] <= 0) { delete cooldowns[sid]; expired.push(sid); }
+ });
+ expired.forEach(sid => {
+ const skill = SKILL_DB.find(s => s.id === sid);
+ if (skill) addLog(`✓ ${skill.name} — cooldown terminé`, 'log-regen');
+ });
+ if (expired.length > 0) renderArchive();
+ renderCooldowns();
+ addLog(`Tour terminé — Regen +${rec} MP`, 'log-regen');
+}
+
+function fullRest() {
+ document.getElementById('curHP').value=document.getElementById('maxHP').value;
+ document.getElementById('curMP').value=document.getElementById('maxMP').value;
+ updateBars();
+ cooldowns = {};
+ renderCooldowns();
+ renderArchive();
+ addLog('🌙 Repos long — HP/MP restaurés, cooldowns réinitialisés', 'log-regen');
+ showToast('Repos terminé — Tout restauré', 'success');
+}
+
+/* ══════════════════════════════════════════
+ SAVE / LOAD
+══════════════════════════════════════════ */
+const fields=['char_name','char_lv','char_xp','quest_text','stat_atk','stat_crit','stat_spd','curHP','curMP','attr_for','attr_vit','attr_agi','attr_spi','attr_int','attr_luk','eq_mainD','eq_mainG','eq_acc1','eq_acc2','eq_head','eq_torso','eq_legs','eq_feet','inv_text','inv_gold'];
+
+function saveData() {
+ fields.forEach(id => localStorage.setItem(id, document.getElementById(id).value));
+ localStorage.setItem('bonusPoints', bonusPoints);
+ localStorage.setItem('chosenSubclass', chosenSubclass || '');
+ localStorage.setItem('playerLevel', playerLevel);
+ localStorage.setItem('cooldowns', JSON.stringify(cooldowns));
+ localStorage.setItem('hasSave', 'v1_GUERRIER'); // Flag de sauvegarde explicite
+ showToast('Système mis à jour', 'success');
+}
+
+function resetToBase() {
+ Object.entries(CLASSE_INFO.statsBase).forEach(([k,v]) => {
+ document.getElementById('attr_'+k).value = v;
+ });
+ document.getElementById('char_lv').value=1;
+ document.getElementById('char_xp').value=0;
+ document.getElementById('char_name').value='';
+ document.getElementById('quest_text').value='';
+ document.getElementById('stat_atk').value='';
+ document.getElementById('stat_crit').value='';
+ document.getElementById('stat_spd').value='';
+ document.getElementById('curHP').value = 10 + (CLASSE_INFO.statsBase.vit * 2);
+ document.getElementById('maxHP').value = 10 + (CLASSE_INFO.statsBase.vit * 2);
+ document.getElementById('curMP').value = CLASSE_INFO.statsBase.spi * 4;
+ document.getElementById('maxMP').value = CLASSE_INFO.statsBase.spi * 4;
+ document.getElementById('inv_text').value='';
+ document.getElementById('inv_gold').value='';
+ ['eq_mainD','eq_mainG','eq_acc1','eq_acc2','eq_head','eq_torso','eq_legs','eq_feet'].forEach(id => document.getElementById(id).value='');
+ bonusPoints=0; playerLevel=1; chosenSubclass=null; pendingSubclass=null; cooldowns={};
+}
+
+function hardReset() {
+ if (!confirm('Réinitialiser complètement la fiche ? Toutes les données seront perdues.')) return;
+ localStorage.clear(); resetToBase(); // clear() efface aussi hasSave
+ updateCalculatedStats();
+ document.getElementById('next_lv_xp').value=xpCosts[0];
+ updateRank(1); updateUI(); renderSubclassSection(); renderArchive();
+ showToast('Fiche réinitialisée', 'success');
+}
+
+/* ══════════════════════════════════════════
+ UTILITIES
+══════════════════════════════════════════ */
+function showToast(msg, type='') {
+ const t=document.getElementById('toast');
+ t.textContent=msg; t.className='toast show'+(type?' toast-'+type:'');
+ clearTimeout(window._toastTimer);
+ window._toastTimer=setTimeout(()=>t.classList.remove('show'),2400);
+}
+
+function addLog(msg, cls='') {
+ const log=document.getElementById('cast-log');
+ const now=new Date();
+ const time=`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+ const entry=document.createElement('div');
+ entry.className='log-entry '+cls;
+ entry.textContent=`[${time}] ${msg}`;
+ log.insertBefore(entry,log.firstChild);
+ while(log.children.length>30) log.removeChild(log.lastChild);
+}
+
+/* ══════════════════════════════════════════
+ INIT
+══════════════════════════════════════════ */
+window.onload = () => {
+ document.getElementById('badge_class').innerText = CLASSE_INFO.nom;
+ const DATA_VERSION = 'v1_GUERRIER';
+ const hasSave = localStorage.getItem('hasSave') === DATA_VERSION;
+
+ if (hasSave) {
+ // Charger uniquement si l'utilisateur a explicitement sauvegardé
+ fields.forEach(id => { const v=localStorage.getItem(id); if(v!==null) document.getElementById(id).value=v; });
+ bonusPoints = parseInt(localStorage.getItem('bonusPoints'))||0;
+ const savedSub = localStorage.getItem('chosenSubclass');
+ if (savedSub) chosenSubclass = savedSub;
+ const savedPL = localStorage.getItem('playerLevel');
+ if (savedPL) playerLevel = parseInt(savedPL);
+ try { const cd = localStorage.getItem('cooldowns'); if (cd) cooldowns = JSON.parse(cd); } catch(e) {}
+ } else {
+ // Pas de sauvegarde explicite → toujours repartir de zéro
+ resetToBase();
+ }
+
+ updateCalculatedStats();
+ playerLevel = parseInt(document.getElementById('char_lv').value)||1;
+ document.getElementById('next_lv_xp

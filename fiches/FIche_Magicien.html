@@ -1,0 +1,1416 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+ <meta charset="UTF-8">
+ <title>SYSTÈME — FICHE MAGICIEN</title>
+ <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+ <style>
+ :root {
+ --blue: #00d4ff;
+ --blue-dim: rgba(0,212,255,0.12);
+ --blue-border: rgba(0,212,255,0.35);
+ --dark: #050a0e;
+ --panel: rgba(7,14,22,0.98);
+ --text: #c8eaf5;
+ --hp: #ff3d6e;
+ --mp: #00d4ff;
+ --gold: #ffd700;
+ --purple: #a855f7;
+ --green: #00ff88;
+ --mono: 'Share Tech Mono', monospace;
+ --title: 'Rajdhani', sans-serif;
+ }
+ * { box-sizing: border-box; margin: 0; padding: 0; }
+ body {
+ background: var(--dark);
+ color: var(--text);
+ font-family: var(--title);
+ min-height: 100vh;
+ background-image:
+ radial-gradient(ellipse at 15% 50%, rgba(0,212,255,0.035) 0%, transparent 55%),
+ radial-gradient(ellipse at 85% 20%, rgba(168,85,247,0.035) 0%, transparent 55%),
+ radial-gradient(ellipse at 50% 100%, rgba(0,60,180,0.05) 0%, transparent 45%);
+ padding: 20px;
+ display: flex;
+ justify-content: center;
+ align-items: flex-start;
+ }
+ body::before {
+ content:''; position:fixed; top:0; left:0; right:0; bottom:0;
+ background: repeating-linear-gradient(0deg, transparent, transparent 3px, rgba(0,212,255,0.012) 3px, rgba(0,212,255,0.012) 4px);
+ pointer-events:none; z-index:9998;
+ }
+ #flash-effect { position:fixed; top:0; left:0; width:100%; height:100%; background:var(--blue); opacity:0; pointer-events:none; z-index:9999; }
+ @keyframes lvlFlash { 0%{opacity:0.55} 100%{opacity:0} }
+
+ /* ── LAYOUT ── */
+ .outer { display:flex; flex-direction:column; align-items:stretch; gap:14px; width:100%; max-width:1440px; }
+ .page { display:flex; gap:14px; width:100%; }
+ .main-panel { flex:1; min-width:0; }
+ .spell-panel { width:370px; flex-shrink:0; display:flex; flex-direction:column; gap:12px; }
+
+ /* ── WINDOWS ── */
+ .sys-window {
+ background: var(--panel);
+ border: 1px solid var(--blue-border);
+ box-shadow: 0 0 30px rgba(0,212,255,0.1), inset 0 0 80px rgba(0,0,0,0.3);
+ padding: 22px;
+ position: relative;
+ clip-path: polygon(0 0, 97% 0, 100% 2.5%, 100% 97.5%, 97% 100%, 3% 100%, 0 97.5%);
+ }
+ .sys-window::before { content:''; position:absolute; top:0; left:0; right:0; height:1px; background:linear-gradient(90deg,transparent,var(--blue),transparent); }
+
+ /* ── HEADER ── */
+ .header-row { display:flex; align-items:center; justify-content:space-between; margin-bottom:20px; padding-bottom:12px; border-bottom:1px solid var(--blue-border); }
+ .header-title { font-size:1.55em; font-weight:700; letter-spacing:7px; text-transform:uppercase; color:var(--blue); text-shadow:0 0 18px var(--blue); }
+ .class-badge { background:rgba(0,212,255,0.1); border:1px solid var(--blue); padding:4px 14px; color:var(--blue); font-weight:700; text-transform:uppercase; letter-spacing:3px; font-size:0.78em; }
+
+ /* ── SECTION TITLES ── */
+ .sec-title { color:var(--blue); font-size:0.7em; font-weight:600; margin-bottom:10px; border-left:2px solid var(--blue); padding-left:9px; text-transform:uppercase; letter-spacing:2px; display:flex; align-items:center; gap:7px; }
+
+ /* ── INPUTS ── */
+ input, textarea { background:transparent; border:none; color:#fff; width:100%; font-family:var(--mono); font-size:0.88em; }
+ input:focus, textarea:focus { outline:none; background:rgba(0,212,255,0.07); border-radius:2px; }
+ .label { font-size:0.58em; color:#6a9fb5; text-transform:uppercase; display:block; letter-spacing:1px; margin-bottom:2px; }
+
+ /* ── GRIDS ── */
+ .top-grid { display:grid; grid-template-columns:1.1fr 0.65fr 1.25fr; gap:18px; margin-bottom:18px; }
+ .mid-grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; margin-bottom:18px; }
+
+ /* ── PROFILE ── */
+ .profile-box { background:var(--blue-dim); border:1px solid var(--blue-border); padding:9px; margin-bottom:7px; }
+ .xp-row { display:flex; gap:8px; background:rgba(0,212,255,0.06); padding:9px; border:1px solid var(--blue); margin-top:7px; }
+
+ /* ── RANK ── */
+ .rank-center { display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; }
+ .rank-badge { font-size:2.9em; border:2px solid #888; width:88px; height:88px; border-radius:50%; line-height:88px; text-align:center; font-weight:700; transition:all 0.5s ease; position:relative; }
+ .rank-badge::after { content:''; position:absolute; inset:-6px; border-radius:50%; border:1px solid; border-color:inherit; opacity:0.25; animation:rankPulse 2.2s ease-in-out infinite; }
+ @keyframes rankPulse { 0%,100%{transform:scale(1);opacity:0.25} 50%{transform:scale(1.1);opacity:0.55} }
+ #rank_title { font-size:0.68em; margin-top:7px; text-transform:uppercase; font-weight:600; letter-spacing:2px; text-align:center; }
+
+ /* ── COMBAT ── */
+ .combat-grid { display:grid; grid-template-columns:1fr 1fr; gap:3px; }
+ .item-row { border-bottom:1px solid rgba(255,255,255,0.04); padding:5px 0; display:flex; align-items:center; gap:5px; }
+ .item-label { font-size:0.62em; color:var(--blue); width:68px; flex-shrink:0; }
+ .quest-box { background:rgba(0,212,255,0.04); border:1px dashed rgba(0,212,255,0.25); padding:7px; margin-top:9px; }
+
+ /* ── HP/MP BARS ── */
+ .status-box { background:rgba(255,255,255,0.02); padding:11px; border:1px solid rgba(0,212,255,0.07); margin-bottom:7px; }
+ .bar-track { height:10px; background:#000; border:1px solid #1a2a35; overflow:hidden; margin-top:5px; border-radius:1px; }
+ .bar-fill { height:100%; width:100%; transition:width 0.4s ease; border-radius:1px; }
+ .hp-fill { background:linear-gradient(90deg,#aa1030,#ff3d6e); box-shadow:0 0 8px var(--hp); }
+ .mp-fill { background:linear-gradient(90deg,#003daa,#00d4ff); box-shadow:0 0 8px var(--mp); }
+ .bar-nums { display:flex; justify-content:space-between; align-items:flex-end; }
+ .bar-cur { font-size:1.45em; width:60px; text-align:right; }
+ .bar-max { color:#3a5060; width:52px; }
+ .regen-row { display:flex; justify-content:space-between; background:rgba(0,212,255,0.06); padding:8px 12px; border:1px solid var(--blue-border); }
+
+ /* ── ATTRIBUTES ── */
+ .attrs-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; }
+ .attr-box { background:rgba(255,255,255,0.03); border:1px solid var(--blue-border); padding:9px 9px 9px 11px; position:relative; transition:border-color 0.2s; }
+ .attr-box input { font-size:1.2em; font-weight:700; color:var(--blue); width:55%; }
+ .add-btn { position:absolute; right:6px; top:50%; transform:translateY(-50%); background:var(--blue); border:none; color:#000; width:21px; height:21px; border-radius:50%; cursor:pointer; font-weight:700; font-size:13px; display:none; line-height:21px; text-align:center; transition:transform 0.1s; }
+ .add-btn:hover { transform:translateY(-50%) scale(1.15); }
+ .can-add .attr-box { border-color:rgba(255,215,0,0.35); }
+ .can-add .add-btn { display:block; }
+ .pts-banner { text-align:center; padding:7px; color:var(--gold); font-weight:700; border:1px dashed rgba(255,215,0,0.35); margin-top:9px; font-size:0.75em; letter-spacing:2px; }
+
+ /* ── EQUIP/INVENTORY ── */
+ .equip-grid { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+ .inv-textarea { border:1px solid rgba(255,255,255,0.07); padding:5px; resize:none; min-height:85px; }
+
+ /* ── BUTTONS ── */
+ .action-row { display:flex; gap:10px; margin-top:14px; }
+ .sys-btn { background:transparent; border:1px solid var(--blue); color:var(--blue); padding:10px 14px; cursor:pointer; text-transform:uppercase; transition:all 0.25s; flex:1; font-weight:700; letter-spacing:2px; font-family:var(--title); font-size:0.8em; }
+ .sys-btn:hover { background:var(--blue); color:#000; box-shadow:0 0 18px var(--blue); }
+ .btn-turn { border-color:var(--gold); color:var(--gold); }
+ .btn-turn:hover { background:var(--gold); color:#000; box-shadow:0 0 18px var(--gold); }
+ .btn-rest { border-color:var(--hp); color:var(--hp); }
+ .btn-rest:hover { background:var(--hp); color:#fff; }
+
+ /* ══════════════════════════════════════
+ SPELL PANEL
+ ══════════════════════════════════════ */
+ .spell-panel-title { font-size:1.05em; font-weight:700; letter-spacing:5px; text-transform:uppercase; color:var(--purple); text-shadow:0 0 14px var(--purple); text-align:center; margin-bottom:3px; }
+ .spell-panel-sub { text-align:center; color:#6a5a8a; font-size:0.6em; letter-spacing:2px; margin-bottom:12px; }
+
+ /* ── SLOTS ── */
+ .slots-grid { display:grid; grid-template-columns:1fr 1fr; gap:7px; }
+ .spell-slot {
+ background:rgba(168,85,247,0.05); border:1px solid rgba(168,85,247,0.2);
+ padding:9px; cursor:pointer; position:relative; transition:all 0.2s; min-height:88px;
+ display:flex; flex-direction:column; justify-content:space-between;
+ clip-path:polygon(0 0, 94% 0, 100% 8%, 100% 100%, 6% 100%, 0 92%);
+ }
+ .spell-slot:hover:not(.on-cooldown):not(.empty-slot):not(.no-mana) { background:rgba(168,85,247,0.14); border-color:var(--purple); box-shadow:0 0 14px rgba(168,85,247,0.28); }
+ .spell-slot.empty-slot { border-style:dashed; border-color:rgba(255,255,255,0.07); background:rgba(255,255,255,0.01); cursor:default; align-items:center; justify-content:center; }
+ .spell-slot.on-cooldown { cursor:not-allowed; border-color:rgba(255,60,60,0.25); background:rgba(255,0,0,0.04); }
+ .spell-slot.no-mana { cursor:not-allowed; border-color:rgba(80,80,80,0.25); opacity:0.55; }
+ .slot-number { position:absolute; top:4px; left:6px; font-size:0.52em; color:rgba(168,85,247,0.45); letter-spacing:1px; }
+ .slot-unequip { position:absolute; top:3px; right:6px; font-size:0.68em; color:rgba(255,80,80,0.4); cursor:pointer; background:none; border:none; transition:color 0.2s; padding:0; line-height:1; }
+ .slot-unequip:hover { color:var(--hp); }
+ .slot-icon { font-size:1.5em; text-align:center; }
+ .slot-name { font-size:0.67em; font-weight:700; text-transform:uppercase; letter-spacing:1px; color:#ddd; text-align:center; }
+ .slot-meta { display:flex; justify-content:space-between; align-items:center; }
+ .slot-cost { font-size:0.57em; color:var(--mp); font-family:var(--mono); }
+ .slot-cd-label { font-size:0.52em; color:#666; }
+ .slot-empty-text { color:rgba(255,255,255,0.1); font-size:0.62em; letter-spacing:2px; }
+ .cd-overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.65); font-family:var(--mono); font-size:1.15em; color:var(--hp); font-weight:700; clip-path:inherit; }
+ @keyframes castPulse { 0%{box-shadow:0 0 0 rgba(168,85,247,0)} 50%{box-shadow:0 0 22px rgba(168,85,247,0.85)} 100%{box-shadow:0 0 0 rgba(168,85,247,0)} }
+ .casting { animation:castPulse 0.5s ease; }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ /* ── CAST LOG ── */
+ .cast-log { background:rgba(0,0,0,0.55); border:1px solid rgba(255,255,255,0.04); padding:7px 10px; max-height:75px; overflow-y:auto; font-family:var(--mono); font-size:0.58em; color:#555; }
+ .cast-log::-webkit-scrollbar { width:2px; }
+ .cast-log::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.08); }
+ .log-entry { padding:1px 0; border-bottom:1px solid rgba(255,255,255,0.02); }
+ .log-cast { color:var(--purple); }
+ .log-error { color:var(--hp); }
+ .log-regen { color:var(--green); }
+ .log-level { color:var(--gold); }
+
+ /* ── TOAST ── */
+ .toast { position:fixed; bottom:28px; left:50%; transform:translateX(-50%); background:var(--panel); border:1px solid var(--purple); padding:9px 22px; color:var(--text); font-size:0.75em; letter-spacing:2px; text-transform:uppercase; box-shadow:0 0 18px rgba(168,85,247,0.35); opacity:0; pointer-events:none; z-index:10000; transition:opacity 0.3s; white-space:nowrap; }
+ .toast.show { opacity:1; }
+ .toast.toast-error { border-color:var(--hp); box-shadow:0 0 18px rgba(255,61,110,0.35); }
+ .toast.toast-success { border-color:var(--green); box-shadow:0 0 18px rgba(0,255,136,0.35); }
+ .toast.toast-unlock { border-color:var(--gold); box-shadow:0 0 18px rgba(255,215,0,0.5); }
+
+ /* ══════════════════════════════════════
+ ARCHIVE SECTION
+ ══════════════════════════════════════ */
+ .archive-panel { width: 100%; }
+
+ .archive-header-row {
+ display: flex; align-items: center; justify-content: space-between;
+ margin-bottom: 18px; flex-wrap: wrap; gap: 10px;
+ }
+ .archive-title {
+ font-size: 1.05em; font-weight: 700; letter-spacing: 6px;
+ text-transform: uppercase; color: var(--gold);
+ text-shadow: 0 0 14px rgba(255,215,0,0.4);
+ display: flex; align-items: center; gap: 10px;
+ }
+ .archive-count {
+ font-size: 0.6em; color: #666; font-family: var(--mono);
+ border: 1px solid #2a2a2a; padding: 2px 10px; letter-spacing: 1px;
+ }
+ .archive-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+ .arch-filter {
+ background: transparent; border: 1px solid rgba(255,255,255,0.07);
+ color: #444; padding: 3px 10px; cursor: pointer;
+ font-size: 0.58em; text-transform: uppercase; letter-spacing: 1px;
+ font-family: var(--title); transition: all 0.2s;
+ }
+ .arch-filter:hover { color: #aaa; border-color: rgba(255,255,255,0.2); }
+ .arch-filter.active { border-color: var(--gold); color: var(--gold); background: rgba(255,215,0,0.07); }
+
+ /* ── SCHOOL GROUP ── */
+ .arch-school-group { margin-bottom: 28px; }
+ .arch-school-header {
+ display: flex; align-items: center; gap: 14px;
+ padding: 10px 16px; margin-bottom: 14px;
+ border-left: 4px solid;
+ position: relative; overflow: hidden;
+ }
+ .arch-school-header::after {
+ content: ''; position: absolute; inset: 0;
+ background: linear-gradient(90deg, currentColor, transparent);
+ opacity: 0.06; pointer-events: none;
+ }
+ .arch-school-header-icon { font-size: 1.4em; }
+ .arch-school-header-name {
+ font-size: 1em; font-weight: 700; letter-spacing: 4px;
+ text-transform: uppercase;
+ }
+ .arch-school-header-desc {
+ font-size: 0.58em; opacity: 0.6; font-weight: 400;
+ letter-spacing: 1px; margin-left: auto;
+ }
+ .arch-school-count {
+ font-size: 0.58em; font-family: var(--mono);
+ opacity: 0.5; margin-left: 8px;
+ }
+
+ /* ── LEVEL GROUP ── */
+ .arch-level-group { margin-bottom: 16px; }
+ .arch-level-header {
+ display: flex; align-items: center; gap: 10px;
+ margin-bottom: 10px; padding: 0 4px;
+ }
+ .arch-level-pill {
+ font-size: 0.6em; font-weight: 700; letter-spacing: 2px;
+ text-transform: uppercase; font-family: var(--mono);
+ padding: 2px 10px; border: 1px solid; border-radius: 1px;
+ }
+ .arch-level-line { flex: 1; height: 1px; opacity: 0.15; }
+ .arch-level-label-text { font-size: 0.58em; opacity: 0.4; letter-spacing: 2px; text-transform: uppercase; }
+
+ /* Level pill colors */
+ .lvl-1 { color: #aaa; border-color: #444; }
+ .lvl-2 { color: #5bc4ff; border-color: #2a6080; }
+ .lvl-3 { color: #80ff80; border-color: #206040; }
+ .lvl-4 { color: var(--gold); border-color: #806000; }
+ .lvl-5 { color: #ff80ff; border-color: #602060; }
+
+ /* ── CARDS GRID ── */
+ .arch-cards-row {
+ display: grid;
+ grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+ gap: 9px;
+ }
+
+ /* ── SPELL CARD ── */
+ .arch-card {
+ background: rgba(255,255,255,0.025);
+ border: 1px solid rgba(255,255,255,0.06);
+ padding: 0; cursor: pointer; transition: all 0.2s;
+ position: relative;
+ clip-path: polygon(0 0, 93% 0, 100% 8%, 100% 100%, 7% 100%, 0 92%);
+ display: flex; flex-direction: column;
+ overflow: hidden;
+ }
+ .arch-card:hover {
+ border-color: rgba(255,255,255,0.18);
+ transform: translateY(-2px);
+ box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+ }
+ .arch-card.arch-equipped { opacity: 0.7; }
+
+ /* Colored top stripe per school */
+ .arch-card-stripe {
+ height: 3px; width: 100%;
+ flex-shrink: 0;
+ }
+
+ .arch-card-inner { padding: 12px; flex: 1; display: flex; flex-direction: column; }
+
+ /* Level badge — big and prominent */
+ .arch-card-level-badge {
+ display: inline-flex; align-items: center; gap: 6px;
+ margin-bottom: 10px;
+ }
+ .arch-lvl-num {
+ font-size: 0.62em; font-weight: 700; font-family: var(--mono);
+ padding: 2px 7px; border: 1px solid; letter-spacing: 1px;
+ }
+ .arch-lvl-name {
+ font-size: 0.55em; text-transform: uppercase; letter-spacing: 1px; opacity: 0.6;
+ }
+
+ .arch-card-top { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+ .arch-card-icon { font-size: 1.7em; line-height: 1; margin-top: 2px; }
+ .arch-card-title { flex: 1; }
+ .arch-card-name {
+ font-size: 0.75em; font-weight: 700; text-transform: uppercase;
+ letter-spacing: 0.5px; color: #e0e0e0; line-height: 1.2;
+ }
+ .arch-card-school-tag {
+ font-size: 0.54em; margin-top: 3px; letter-spacing: 1px;
+ text-transform: uppercase; font-weight: 600;
+ }
+
+ .arch-card-stats { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+ .arch-stat-row { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+ .arch-stat-label { font-size: 0.55em; color: #444; text-transform: uppercase; letter-spacing: 1px; }
+ .arch-stat-val { font-size: 0.62em; font-family: var(--mono); color: #ccc; }
+
+ .arch-card-desc { font-size: 0.57em; color: #555; line-height: 1.45; font-style: italic; flex: 1; margin-bottom: 10px; }
+
+ .arch-card-footer {
+ display: flex; align-items: center; justify-content: space-between;
+ padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.05);
+ margin-top: auto;
+ }
+ .arch-equip-btn {
+ background: rgba(168,85,247,0.12); border: 1px solid rgba(168,85,247,0.35);
+ color: var(--purple); padding: 4px 12px; cursor: pointer;
+ font-size: 0.65em; font-weight: 700; text-transform: uppercase;
+ letter-spacing: 1px; font-family: var(--title); transition: all 0.2s;
+ }
+ .arch-equip-btn:hover:not(:disabled) {
+ background: var(--purple); color: #000;
+ box-shadow: 0 0 10px rgba(168,85,247,0.5);
+ }
+ .arch-equip-btn.arch-btn-equipped, .arch-equip-btn:disabled {
+ background: rgba(0,212,255,0.06); border-color: rgba(0,212,255,0.25);
+ color: var(--blue); cursor: default; opacity: 0.6;
+ }
+ .arch-detail-hint { font-size: 0.5em; color: #2a2a2a; letter-spacing: 1px; text-transform: uppercase; }
+
+ .archive-empty {
+ text-align: center; padding: 40px; color: #2a2a2a;
+ font-size: 0.7em; letter-spacing: 3px; width: 100%;
+ }
+
+ /* ── MODAL ── */
+ .modal-overlay {
+ position: fixed; inset: 0; background: rgba(0,0,0,0.85);
+ z-index: 20000; display: flex; align-items: center; justify-content: center;
+ opacity: 0; pointer-events: none; transition: opacity 0.2s;
+ }
+ .modal-overlay.open { opacity: 1; pointer-events: all; }
+ .modal-box {
+ background: var(--panel); border: 1px solid var(--gold);
+ box-shadow: 0 0 40px rgba(255,215,0,0.2), 0 0 80px rgba(0,0,0,0.8);
+ width: 480px; max-width: 95vw; max-height: 90vh; overflow-y: auto;
+ clip-path: polygon(0 0, 96% 0, 100% 3%, 100% 97%, 96% 100%, 4% 100%, 0 97%);
+ transform: scale(0.95); transition: transform 0.2s;
+ }
+ .modal-overlay.open .modal-box { transform: scale(1); }
+ .modal-box::-webkit-scrollbar { width: 3px; }
+ .modal-box::-webkit-scrollbar-thumb { background: rgba(255,215,0,0.2); }
+
+ .modal-header {
+ padding: 20px 24px 16px;
+ border-bottom: 1px solid rgba(255,215,0,0.2);
+ position: relative;
+ }
+ .modal-close {
+ position: absolute; top: 16px; right: 18px;
+ background: none; border: none; color: #555; font-size: 1.2em;
+ cursor: pointer; transition: color 0.2s; line-height: 1;
+ }
+ .modal-close:hover { color: var(--hp); }
+ .modal-icon-name { display: flex; align-items: center; gap: 14px; }
+ .modal-icon { font-size: 3em; }
+ .modal-name { font-size: 1.3em; font-weight: 700; text-transform: uppercase; letter-spacing: 3px; color: #fff; }
+ .modal-school { font-size: 0.68em; letter-spacing: 2px; margin-top: 4px; }
+ .modal-body { padding: 20px 24px; }
+
+ .modal-stat-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 18px; }
+ .modal-stat-box {
+ background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);
+ padding: 10px; text-align: center;
+ }
+ .modal-stat-box .label { font-size: 0.58em; color: #666; margin-bottom: 5px; }
+ .modal-stat-box .val { font-size: 1.1em; font-family: var(--mono); font-weight: 700; }
+
+ .modal-section-title { font-size: 0.65em; color: var(--gold); text-transform: uppercase; letter-spacing: 3px; margin-bottom: 8px; border-left: 2px solid var(--gold); padding-left: 8px; }
+ .modal-desc { font-size: 0.82em; color: #aaa; line-height: 1.7; margin-bottom: 18px; background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.05); padding: 12px; }
+ .modal-effect { font-size: 0.82em; color: var(--green); line-height: 1.6; background: rgba(0,255,136,0.04); border: 1px solid rgba(0,255,136,0.12); padding: 12px; margin-bottom: 18px; }
+ .modal-dmg { font-size: 1.1em; color: var(--hp); font-family: var(--mono); font-weight: 700; text-align: center; padding: 10px; background: rgba(255,61,110,0.06); border: 1px solid rgba(255,61,110,0.15); margin-bottom: 18px; }
+ .modal-equip-btn {
+ width: 100%; background: transparent; border: 1px solid var(--purple);
+ color: var(--purple); padding: 12px; cursor: pointer; text-transform: uppercase;
+ font-weight: 700; letter-spacing: 3px; font-family: var(--title); font-size: 0.85em;
+ transition: all 0.25s;
+ }
+ .modal-equip-btn:hover { background: var(--purple); color: #000; }
+ .modal-equip-btn.modal-equipped { border-color: var(--blue); color: var(--blue); cursor: default; }
+ .modal-unlock-tag { text-align: center; font-size: 0.6em; color: #444; font-family: var(--mono); margin-top: 10px; }
+
+ /* School colors for modal */
+ .school-color-Pyromancien { color: #ff6420; }
+ .school-color-Cryomancien { color: #64c8ff; }
+ .school-color-Géomancien { color: #c8a060; }
+ .school-color-Aéromancien { color: #80ff90; }
+ .school-color-Fulgurance { color: #ffe040; }
+ </style>
+</head>
+<body>
+<div id="flash-effect"></div>
+<div class="toast" id="toast"></div>
+
+<div class="outer">
+<div class="page">
+
+ <!-- ══════════ MAIN PANEL ══════════ -->
+ <div class="main-panel">
+ <div class="sys-window">
+ <div class="header-row">
+ <div class="header-title">Interface du Système</div>
+ <div class="class-badge" id="badge_class">MAGICIEN</div>
+ </div>
+
+ <!-- TOP -->
+ <div class="top-grid">
+ <div>
+ <div class="sec-title">🧾 Profil & Progression</div>
+ <div class="profile-box">
+ <span class="label">Pseudo</span>
+ <input type="text" id="char_name" placeholder="Nom de l'élu..." style="font-size:1.05em;">
+ </div>
+ <div style="display:flex;gap:8px;margin-bottom:4px;">
+ <div style="flex:1;"><span class="label">Niveau</span><input type="number" id="char_lv" value="1" readonly style="color:var(--blue);font-size:1.35em;font-weight:700;"></div>
+ <div style="flex:2;"><span class="label">XP Requis</span><input type="text" id="next_lv_xp" value="100" readonly style="opacity:0.5;font-size:1.05em;"></div>
+ </div>
+ <div class="xp-row">
+ <div style="flex:2;"><span class="label">XP Cumulée</span><input type="number" id="char_xp" value="0" oninput="checkLevelUp()"></div>
+ <div style="flex:1;border-left:1px solid var(--blue);padding-left:9px;"><span class="label" style="color:var(--blue)">+ Gain</span><input type="number" id="gain_xp" placeholder="0" onkeypress="if(event.key==='Enter')addXP()"></div>
+ </div>
+ </div>
+
+ <div class="rank-center">
+ <span class="label">Rang Système</span>
+ <div id="rank_badge" class="rank-badge">F</div>
+ <div id="rank_title">Le Débutant</div>
+ </div>
+
+ <div>
+ <div class="sec-title">⚔️ Capacités de Combat</div>
+ <div class="combat-grid">
+ <div class="item-row"><span class="item-label">⚔️ ATK</span><input type="text" id="stat_atk" placeholder="1d8"></div>
+ <div class="item-row"><span class="item-label">🛡️ CA</span><input type="number" id="stat_def" value="0" readonly style="color:var(--gold);font-weight:700;"></div>
+ <div class="item-row"><span class="item-label">⚡ CRIT</span><input type="text" id="stat_crit" placeholder="5%"></div>
+ <div class="item-row"><span class="item-label">🏃 SPD</span><input type="text" id="stat_spd" placeholder="9m"></div>
+ </div>
+ <div class="quest-box">
+ <span class="label">⚠️ Mission en cours</span>
+ <textarea id="quest_text" rows="2" placeholder="En attente de directives..."></textarea>
+ </div>
+ </div>
+ </div>
+
+ <!-- MID -->
+ <div class="mid-grid">
+ <div>
+ <div class="sec-title">❤️ Vitalité & Flux</div>
+ <div class="status-box">
+ <div class="bar-nums">
+ <span class="label" style="color:var(--hp)">HP Actuels</span>
+ <span><input type="number" id="curHP" oninput="updateBars()" class="bar-cur" value="14"> / <input type="number" id="maxHP" readonly class="bar-max" value="14"></span>
+ </div>
+ <div class="bar-track"><div id="hpFill" class="bar-fill hp-fill"></div></div>
+ </div>
+ <div class="status-box">
+ <div class="bar-nums">
+ <span class="label" style="color:var(--mp)">MP Actuels</span>
+ <span><input type="number" id="curMP" oninput="updateBars()" class="bar-cur" value="20"> / <input type="number" id="maxMP" readonly class="bar-max" value="20"></span>
+ </div>
+ <div class="bar-track"><div id="mpFill" class="bar-fill mp-fill"></div></div>
+ </div>
+ <div class="regen-row">
+ <span class="label" style="color:var(--mp)">Regen / Tour</span>
+ <span id="mp_recov_val" style="font-weight:700;font-family:var(--mono);color:var(--mp)">+0</span>
+ </div>
+ </div>
+
+ <div id="stats_container">
+ <div class="sec-title">⚔️ Attributs Système</div>
+ <div class="attrs-grid">
+ <div class="attr-box"><span class="label">Force</span><input type="number" id="attr_for" value="2" readonly><button class="add-btn" onclick="distribute('attr_for')">+</button></div>
+ <div class="attr-box"><span class="label">Vitalité</span><input type="number" id="attr_vit" value="2" readonly><button class="add-btn" onclick="distribute('attr_vit')">+</button></div>
+ <div class="attr-box"><span class="label">Agilité</span><input type="number" id="attr_agi" value="2" readonly><button class="add-btn" onclick="distribute('attr_agi')">+</button></div>
+ <div class="attr-box"><span class="label">Esprit</span><input type="number" id="attr_spi" value="5" readonly><button class="add-btn" onclick="distribute('attr_spi')">+</button></div>
+ <div class="attr-box"><span class="label">Intelligence</span><input type="number" id="attr_int" value="5" readonly><button class="add-btn" onclick="distribute('attr_int')">+</button></div>
+ <div class="attr-box"><span class="label">Chance</span><input type="number" id="attr_luk" value="2" readonly><button class="add-btn" onclick="distribute('attr_luk')">+</button></div>
+ </div>
+ <div class="pts-banner">Points d'évolution : <span id="bonus_pts">0</span></div>
+ </div>
+ </div>
+
+ <!-- EQUIP + INV -->
+ <div class="mid-grid">
+ <div>
+ <div class="sec-title">🛡️ Inventaire Équipé</div>
+ <div class="equip-grid">
+ <div>
+ <div class="item-row"><span class="item-label">Main D.</span><input type="text" id="eq_mainD"></div>
+ <div class="item-row"><span class="item-label">Main G.</span><input type="text" id="eq_mainG"></div>
+ <div class="item-row"><span class="item-label">Acc. 1</span><input type="text" id="eq_acc1"></div>
+ <div class="item-row"><span class="item-label">Acc. 2</span><input type="text" id="eq_acc2"></div>
+ </div>
+ <div>
+ <div class="item-row"><span class="item-label">Tête</span><input type="text" id="eq_head"></div>
+ <div class="item-row"><span class="item-label">Torse</span><input type="text" id="eq_torso"></div>
+ <div class="item-row"><span class="item-label">Jambes</span><input type="text" id="eq_legs"></div>
+ <div class="item-row"><span class="item-label">Pieds</span><input type="text" id="eq_feet"></div>
+ </div>
+ </div>
+ </div>
+ <div>
+ <div class="sec-title">📦 Inventaire Dimensionnel</div>
+ <textarea id="inv_text" class="inv-textarea" rows="5" style="width:100%"></textarea>
+ <div style="text-align:right;margin-top:5px;">
+ <span class="label">Crédits</span>
+ <input type="text" id="inv_gold" placeholder="0 GP" style="text-align:right;color:var(--gold);font-weight:700;width:120px;">
+ </div>
+ </div>
+ </div>
+
+ <div class="action-row">
+ <button class="sys-btn" onclick="saveData()">💾 Sauvegarder</button>
+ <button class="sys-btn btn-turn" onclick="endTurn()">⏳ Fin du Tour</button>
+ <button class="sys-btn btn-rest" onclick="fullRest()">🌙 Repos Long</button>
+ <button class="sys-btn btn-reset" onclick="hardReset()">🗑️ Reset</button>
+ </div>
+ </div>
+ </div>
+
+ <!-- ══════════ SPELL PANEL ══════════ -->
+ <div class="spell-panel">
+
+ <div class="sys-window" style="padding:16px;">
+ <div class="spell-panel-title">✦ Grimoire Actif ✦</div>
+ <div class="spell-panel-sub">Sorts équipés — 6 emplacements</div>
+ <div class="sec-title" style="margin-bottom:9px;">⚡ Sorts Équipés</div>
+ <div class="slots-grid" id="spell-slots-grid"></div>
+ <div class="sec-title" style="margin-top:13px;margin-bottom:6px;">📜 Journal de Combat</div>
+ <div class="cast-log" id="cast-log"><div class="log-entry" style="color:#333;">— En attente d'actions —</div></div>
+ </div>
+
+
+ </div>
+</div>
+
+<!-- ══════════ ARCHIVE ══════════ -->
+<div class="archive-panel">
+ <div class="sys-window" style="padding: 22px;">
+ <div class="archive-header-row">
+ <div class="archive-title">
+ 📖 Archive des Sorts
+ <span class="archive-count" id="archive-count">0 / 44 sorts</span>
+ </div>
+ <div class="archive-filters" id="arch-filter-row">
+ <button class="arch-filter active" onclick="archFilter('all',this)">Tous</button>
+ <button class="arch-filter" onclick="archFilter('Pyromancien',this)">🔥 Feu</button>
+ <button class="arch-filter" onclick="archFilter('Cryomancien',this)">❄️ Glace</button>
+ <button class="arch-filter" onclick="archFilter('Géomancien',this)">🪨 Terre</button>
+ <button class="arch-filter" onclick="archFilter('Aéromancien',this)">💨 Vent</button>
+ <button class="arch-filter" onclick="archFilter('Fulgurance',this)">⚡ Foudre</button>
+ </div>
+ </div>
+ <div class="archive-grid" id="archive-grid"></div>
+ </div>
+</div>
+</div>
+</div>
+
+<!-- ══════════ MODAL ══════════ -->
+<div class="modal-overlay" id="modal-overlay" onclick="closeModal(event)">
+ <div class="modal-box" id="modal-box">
+ <div class="modal-header">
+ <button class="modal-close" onclick="closeModalDirect()">✕</button>
+ <div class="modal-icon-name">
+ <div class="modal-icon" id="modal-icon">🔥</div>
+ <div>
+ <div class="modal-name" id="modal-name">—</div>
+ <div class="modal-school" id="modal-school">—</div>
+ </div>
+ </div>
+ </div>
+ <div class="modal-body">
+ <div class="modal-stat-grid">
+ <div class="modal-stat-box">
+ <div class="label">Niveau</div>
+ <div class="val" id="modal-level" style="color:var(--gold)">—</div>
+ </div>
+ <div class="modal-stat-box">
+ <div class="label">Coût Mana</div>
+ <div class="val" id="modal-cost" style="color:var(--mp)">—</div>
+ </div>
+ <div class="modal-stat-box">
+ <div class="label">Cooldown</div>
+ <div class="val" id="modal-cd" style="color:var(--hp)">—</div>
+ </div>
+ </div>
+
+ <div id="modal-dmg-section" style="display:none">
+ <div class="modal-section-title">⚔️ Dégâts</div>
+ <div class="modal-dmg" id="modal-dmg">—</div>
+ </div>
+
+ <div class="modal-section-title">📋 Description</div>
+ <div class="modal-desc" id="modal-desc">—</div>
+
+ <div id="modal-effect-section" style="display:none">
+ <div class="modal-section-title">✦ Effets</div>
+ <div class="modal-effect" id="modal-effect">—</div>
+ </div>
+
+ <button class="modal-equip-btn" id="modal-equip-btn" onclick="modalEquip()">+ Équiper</button>
+ <div class="modal-unlock-tag" id="modal-unlock-tag">—</div>
+ </div>
+ </div>
+</div>
+
+<script>
+/* ══════════════════════════════════════════
+ CONFIG
+══════════════════════════════════════════ */
+const CLASSE_INFO = {
+ nom: "MAGICIEN",
+ statsBase: { for:2, vit:2, agi:2, spi:5, int:5, luk:2 }
+};
+
+/* ══════════════════════════════════════════
+ DEBLOCAGE :
+ - Tous les sorts Niv1 à 3 mana (les "starter") → dès le départ (unlockAt:1)
+ - Niv1 (4-5 mana) → niv 2-4
+ - Niv2 (10-15 mana) → niv 6-12
+ - Niv3 (20-25 mana) → niv 15-22
+ - Niv4 (30-50 mana) → niv 25-38
+ - Niv5 (50+ mana) → niv 45-60
+ Échelonnés sur 5 sorts par école pour ne pas tout recevoir d'un coup.
+══════════════════════════════════════════ */
+const SPELL_DB = [
+
+ /* ─── PYROMANCIEN ─── */
+ { id:'py1', name:'Étincelle brûlante', icon:'🔥', school:'Pyromancien', spellLevel:1, cost:3, cd:1, dmg:'1d6', effect:'Brûlure 1d4×2T', desc:'Petit burst + DoT fiable. Sort de base du Pyromancien.', unlockAt:1 },
+ { id:'py2', name:'Flèche de Feu', icon:'🏹', school:'Pyromancien', spellLevel:1, cost:4, cd:1, dmg:'1d6', effect:'Brûlure 1d4×2T', desc:'Attaque à distance avec brûlure assurée.', unlockAt:2 },
+ { id:'py3', name:'Flamme vive', icon:'🕯️', school:'Pyromancien', spellLevel:1, cost:5, cd:1, dmg:'2d6', effect:'50% Brûlure 1d4×2T', desc:'Plus de burst mais DoT moins fiable.', unlockAt:4 },
+ { id:'py4', name:'Boule de feu', icon:'💥', school:'Pyromancien', spellLevel:2, cost:12, cd:2, dmg:'3d6 AoE', effect:'Brûlure 1d4×2T', desc:'Explosion AoE ardente. Incontournable.', unlockAt:7 },
+ { id:'py5', name:'Marque incandescente',icon:'🔶', school:'Pyromancien', spellLevel:2, cost:15, cd:2, dmg:'2d6', effect:'Brûlure 2d4×3T', desc:'Faible burst mais DoT massif mono-cible.', unlockAt:9 },
+ { id:'py6', name:'Colonne de Feu', icon:'🌋', school:'Pyromancien', spellLevel:2, cost:15, cd:2, dmg:'3d6', effect:'Brûlure 2d4×2T', desc:'Grosse colonne de feu sur une cible.', unlockAt:11 },
+ { id:'py7', name:'Pluie de braises', icon:'☄️', school:'Pyromancien', spellLevel:3, cost:22, cd:3, dmg:'4d6 AoE→3d6', effect:'Brûlure 2d4×2T', desc:'Déluge de braises sur une zone.', unlockAt:15 },
+ { id:'py8', name:'Explosion ardente', icon:'🌠', school:'Pyromancien', spellLevel:3, cost:25, cd:3, dmg:'5d6+2d6 AoE', effect:'Brûlure 2d4×2T', desc:'Sort hybride mono+explosion secondaire AoE.', unlockAt:19 },
+ { id:'py9', name:'Champ de flammes', icon:'🔆', school:'Pyromancien', spellLevel:4, cost:35, cd:4, dmg:'3d6/tour×3T AoE', effect:'Brûlure 2d4/tour', desc:'Zone de feu pendant 3 tours. Contrôle de zone massif.', unlockAt:26 },
+ { id:'py10',name:'Phénix mineur', icon:'🦅', school:'Pyromancien', spellLevel:4, cost:45, cd:5, dmg:'3d6/tour×3T+4d6 AoE', effect:'Brûlure 2d4', desc:'Invocation puissante. Explosion finale à la mort.', unlockAt:33 },
+ { id:'py11',name:'Apocalypse flamboyante',icon:'🌞',school:'Pyromancien',spellLevel:5, cost:70, cd:6, dmg:'10d6 AoE→8d6', effect:'Brûlure 3d4×3T + zone 2d6×2T', desc:'Sort ultime. Dégâts dévastateurs + zone persistante.', unlockAt:48 },
+
+ /* ─── CRYOMANCIEN ─── */
+ { id:'cr1', name:'Givre mordant', icon:'❄️', school:'Cryomancien', spellLevel:1, cost:3, cd:1, dmg:'1d4', effect:'Slow 1T', desc:'Sort de contrôle baseline. Fiable et économique.', unlockAt:1 },
+ { id:'cr2', name:'Gel léger', icon:'🧊', school:'Cryomancien', spellLevel:1, cost:5, cd:1, dmg:'1d6', effect:'Slow 2T', desc:'Contrôle amélioré. Très fort en early.', unlockAt:3 },
+ { id:'cr3', name:'Flèche de glace', icon:'🏹', school:'Cryomancien', spellLevel:2, cost:10, cd:2, dmg:'1d6', effect:'15% Freeze', desc:'Dégâts modérés avec chance de Freeze.', unlockAt:6 },
+ { id:'cr4', name:'Lance de glace', icon:'🔷', school:'Cryomancien', spellLevel:2, cost:12, cd:2, dmg:'2d6', effect:'30% Freeze 1T', desc:'Bon burst + contrôle RNG.', unlockAt:8 },
+ { id:'cr5', name:'Armure de givre', icon:'🛡️', school:'Cryomancien', spellLevel:2, cost:15, cd:2, dmg:'Bouclier 3d6', effect:'Slow attaquants', desc:'Défensif excellent. Riposte automatique.', unlockAt:11 },
+ { id:'cr6', name:'Prison de glace', icon:'🔒', school:'Cryomancien', spellLevel:3, cost:25, cd:3, dmg:'1d6', effect:'Freeze 1T', desc:'Immobilisation totale mono-cible. Très fort.', unlockAt:16 },
+ { id:'cr7', name:'Nova glaciale', icon:'💠', school:'Cryomancien', spellLevel:3, cost:22, cd:3, dmg:'4d6 AoE→3d6', effect:'Immobilisation 1T', desc:'Contrôle de groupe massif.', unlockAt:20 },
+ { id:'cr8', name:'Mur de glace', icon:'🧱', school:'Cryomancien', spellLevel:4, cost:30, cd:4, dmg:'—', effect:'Bloque + Slow + -50% dégâts', desc:'Sort tactique pur. Aucun dégât mais immense utilité.', unlockAt:27 },
+ { id:'cr9', name:'Tempête de glace', icon:'🌨️', school:'Cryomancien', spellLevel:4, cost:40, cd:4, dmg:'6d6 AoE→5d6', effect:'Slow 2T + 20% Freeze', desc:'Contrôle de zone énorme.', unlockAt:34 },
+ { id:'cr10',name:'Âge glaciaire', icon:'🌍', school:'Cryomancien', spellLevel:5, cost:65, cd:6, dmg:'8d6 AoE', effect:'Freeze global 1T → Slow 2T + 2d6×2T', desc:'Sort ultime. Freeze total puis ralentissement de masse.', unlockAt:50 },
+
+ /* ─── GÉOMANCIEN ─── */
+ { id:'ge1', name:'Jet de pierre', icon:'🪨', school:'Géomancien', spellLevel:1, cost:3, cd:1, dmg:'1d6', effect:'—', desc:'Sort de base offensif simple et fiable.', unlockAt:1 },
+ { id:'ge2', name:'Peau de roche', icon:'🗿', school:'Géomancien', spellLevel:1, cost:5, cd:2, dmg:'Bouclier 2d6', effect:'Durée 2T', desc:'Protection basique. Tank early.', unlockAt:3 },
+ { id:'ge3', name:'Pic rocheux', icon:'⛏️', school:'Géomancien', spellLevel:2, cost:12, cd:2, dmg:'2d6', effect:'Immobilisation 1T', desc:'Contrôle mono solide.', unlockAt:7 },
+ { id:'ge4', name:'Rempart', icon:'🏰', school:'Géomancien', spellLevel:2, cost:15, cd:2, dmg:'Bouclier 3d6', effect:'+2 réduction fixe, 2T', desc:'Très fort en équipe. Peut cibler un allié.', unlockAt:10 },
+ { id:'ge5', name:'Prison terrestre', icon:'⛓️', school:'Géomancien', spellLevel:3, cost:25, cd:3, dmg:'1d6', effect:'Immobilisation 2T', desc:'Contrôle mono prolongé. Mono-cible seulement.', unlockAt:16 },
+ { id:'ge6', name:'Onde sismique', icon:'🌊', school:'Géomancien', spellLevel:3, cost:22, cd:3, dmg:'4d6 AoE→3d6', effect:'Déséquilibre 1T', desc:'Contrôle de groupe + dégâts.', unlockAt:20 },
+ { id:'ge7', name:'Mur de pierre', icon:'🧱', school:'Géomancien', spellLevel:4, cost:30, cd:4, dmg:'—', effect:'Bloque + -50% dégâts + Slow', desc:'Contrôle terrain pur. Stratégique.', unlockAt:26 },
+ { id:'ge8', name:'Armure colossale', icon:'🦾', school:'Géomancien', spellLevel:4, cost:45, cd:4, dmg:'Bouclier 6d6', effect:'+50% résistance 2T', desc:'Protection absolue à court terme. Très coûteux.', unlockAt:35 },
+ { id:'ge9', name:'Cataclysme', icon:'💣', school:'Géomancien', spellLevel:5, cost:70, cd:6, dmg:'10d6 AoE→8d6', effect:'Déséquilibre+Immo+Terrain difficile', desc:'Sort ultime. Dégâts + contrôle total du terrain.', unlockAt:52 },
+
+ /* ─── AÉROMANCIEN ─── */
+ { id:'ae1', name:'Rafale', icon:'💨', school:'Aéromancien', spellLevel:1, cost:3, cd:1, dmg:'2×1d4', effect:'—', desc:'Multi-hit rapide et fiable. Sort de base.', unlockAt:1 },
+ { id:'ae2', name:'Pas du vent', icon:'💨', school:'Aéromancien', spellLevel:1, cost:5, cd:2, dmg:'—', effect:'+50% vitesse +10% esquive, 2T', desc:'Sort utilitaire de mobilité.', unlockAt:3 },
+ { id:'ae3', name:'Lames d\'air', icon:'🌀', school:'Aéromancien', spellLevel:2, cost:12, cd:2, dmg:'3×1d4', effect:'—', desc:'Multi-hit amélioré. Efficace contre cibles fragiles.', unlockAt:7 },
+ { id:'ae4', name:'Accélération', icon:'⚡', school:'Aéromancien', spellLevel:2, cost:15, cd:2, dmg:'—', effect:'+1 action supplémentaire 1T', desc:'ULTRA FORT. Ne peut pas être lancé 2 fois d\'affilée.', unlockAt:10 },
+ { id:'ae5', name:'Danse des vents', icon:'🎐', school:'Aéromancien', spellLevel:3, cost:22, cd:3, dmg:'—', effect:'+30% esquive +20% vitesse, 2T', desc:'Survie maximale pendant 2 tours.', unlockAt:15 },
+ { id:'ae6', name:'Tornade', icon:'🌀', school:'Aéromancien', spellLevel:3, cost:25, cd:3, dmg:'4d4 AoE', effect:'Repousse/disperse ennemis', desc:'Contrôle + dégâts AoE. Repositionne les ennemis.', unlockAt:19 },
+ { id:'ae7', name:'Vortex', icon:'🕳️', school:'Aéromancien', spellLevel:4, cost:35, cd:4, dmg:'3d6 AoE', effect:'Attire ennemis + Slow 1T', desc:'Setup parfait pour combos. Regroupe les cibles.', unlockAt:27 },
+ { id:'ae8', name:'Tempête', icon:'⚡', school:'Aéromancien', spellLevel:4, cost:40, cd:4, dmg:'5×1d6 AoE', effect:'—', desc:'Multi-hit AoE massif. Très efficace contre les groupes.', unlockAt:33 },
+ { id:'ae9', name:'Ouragan divin', icon:'🌈', school:'Aéromancien', spellLevel:5, cost:65, cd:6, dmg:'6d6 AoE + 3d6/tour×2T', effect:'Slow 2T -20% précision', desc:'Sort ultime. Attire, disperse, dégâts persistants.', unlockAt:47 },
+
+ /* ─── FULGURANCE ─── */
+ { id:'fu1', name:'Étincelle', icon:'⚡', school:'Fulgurance', spellLevel:1, cost:3, cd:1, dmg:'1d8', effect:'—', desc:'Plus fort que le feu en early. Identité burst.', unlockAt:1 },
+ { id:'fu2', name:'Charge statique', icon:'🔋', school:'Fulgurance', spellLevel:1, cost:5, cd:2, dmg:'—', effect:'Surcharge +1d6 prochain sort, 2T', desc:'Setup stratégique. Amplifie le sort suivant.', unlockAt:3 },
+ { id:'fu3', name:'Chaîne électrique', icon:'🔗', school:'Fulgurance', spellLevel:2, cost:15, cd:2, dmg:'2d6→1d6→1d6', effect:'Rebond 3 cibles', desc:'Dégâts répartis sur jusqu\'à 3 ennemis.', unlockAt:7 },
+ { id:'fu4', name:'Éclair', icon:'🌩️', school:'Fulgurance', spellLevel:2, cost:12, cd:2, dmg:'3d8', effect:'—', desc:'Très gros burst mono-cible.', unlockAt:9 },
+ { id:'fu5', name:'Surcharge', icon:'🔆', school:'Fulgurance', spellLevel:3, cost:20, cd:3, dmg:'—', effect:'+2d6 sorts élect. +10% crit, 2T', desc:'Amplification électrique puissante.', unlockAt:15 },
+ { id:'fu6', name:'Frappe foudroyante', icon:'💫', school:'Fulgurance', spellLevel:3, cost:25, cd:3, dmg:'5d8', effect:'—', desc:'Plus gros burst single target du jeu (niv3).', unlockAt:19 },
+ { id:'fu7', name:'Tempête foudroyante',icon:'🌀', school:'Fulgurance', spellLevel:4, cost:40, cd:4, dmg:'6d6 AoE + 3d6 rebond', effect:'—', desc:'Burst + AoE hybride. Efficace et puissant.', unlockAt:26 },
+ { id:'fu8', name:'Orage électrique', icon:'⚡', school:'Fulgurance', spellLevel:4, cost:45, cd:5, dmg:'4d6 AoE/tour×3T', effect:'20% rebond 2d6', desc:'Pression continue pendant 3 tours.', unlockAt:34 },
+ { id:'fu9', name:'Jugement divin', icon:'☀️', school:'Fulgurance', spellLevel:5, cost:75, cd:6, dmg:'10d8 mono + 5d6 tous', effect:'Si Surcharge: +2d6 toutes cibles', desc:'Sort ultime. Cible principale + chaîne totale.', unlockAt:55 },
+];
+
+/* Cooldown par niveau de sort (en tours) */
+const CD_BY_LEVEL = { 1:1, 2:2, 3:3, 4:4, 5:6 };
+
+/* ══════════════════════════════════════════
+ XP TABLE
+══════════════════════════════════════════ */
+const xpCosts=[100,175,250,325,400,475,550,625,700,1000,1150,1300,1450,1600,1750,1900,2050,2200,2350,2500,2650,2800,2950,3100,3750,4000,4250,4500,4750,5000,5250,5500,5750,6000,6250,6500,6750,7000,7250,8000,8250,8500,8750,9000,9250,9500,9750,10000,10250,10500,10750,11000,11250,11500,11750,12000,12250,12500,12750,13500,14000,14500,15000,15500,16000,16500,17000,17500,18000,18500,19000,19500,20000,20500,22000,22750,23500,24250,25000,25750,26500,27250,28000,28750,29500,30250,31000,31750,32500,35000,36000,37000,38000,39000,40000,41000,42000,43000,44000,45000];
+
+/* ══════════════════════════════════════════
+ STATE
+══════════════════════════════════════════ */
+let bonusPoints = 0;
+let equippedSlots = [null,null,null,null,null,null];
+let cooldowns = {};
+let playerLevel = 1;
+
+/* ══════════════════════════════════════════
+ UNLOCK SYSTEM
+══════════════════════════════════════════ */
+function getUnlockedSpells() {
+ return SPELL_DB.filter(s => s.unlockAt <= playerLevel);
+}
+
+function checkNewUnlocks(oldLevel, newLevel) {
+ const newlyUnlocked = SPELL_DB.filter(s => s.unlockAt > oldLevel && s.unlockAt <= newLevel);
+ if (newlyUnlocked.length > 0) {
+ const names = newlyUnlocked.map(s => s.name).join(', ');
+ addLog(`✨ Sorts débloqués : ${names}`, 'log-level');
+ showToast(`✨ ${newlyUnlocked.length} sort(s) débloqué(s) !`, 'unlock');
+ }
+}
+
+/* ══════════════════════════════════════════
+ SLOTS RENDER
+══════════════════════════════════════════ */
+function renderSlots() {
+ const grid = document.getElementById('spell-slots-grid');
+ grid.innerHTML = '';
+ const curMP = parseInt(document.getElementById('curMP').value) || 0;
+
+ for (let i = 0; i < 6; i++) {
+ const sid = equippedSlots[i];
+ const spell = sid ? SPELL_DB.find(s => s.id === sid) : null;
+ const div = document.createElement('div');
+ div.className = 'spell-slot' + (!spell ? ' empty-slot' : '');
+ div.id = 'slot-' + i;
+
+ if (!spell) {
+ div.innerHTML = `<span class="slot-empty-text">VIDE</span>`;
+ } else {
+ const cd = cooldowns[sid] || 0;
+ const onCd = cd > 0;
+ const noMana = curMP < spell.cost;
+ if (onCd) div.classList.add('on-cooldown');
+ else if (noMana) div.classList.add('no-mana');
+
+ div.innerHTML = `
+ <span class="slot-number">SLOT ${i+1}</span>
+ <button class="slot-unequip" onclick="unequipSpell(${i},event)" title="Retirer">✕</button>
+ <div class="slot-icon">${spell.icon}</div>
+ <div class="slot-name">${spell.name}</div>
+ <div class="slot-meta">
+ <span class="slot-cost">💧${spell.cost} MP</span>
+ <span class="slot-cd-label">CD:${spell.cd}T</span>
+ </div>
+ ${onCd ? `<div class="cd-overlay">⏳ ${cd}T</div>` : ''}
+ `;
+ if (!onCd && !noMana) div.onclick = () => castSpell(i);
+ }
+ grid.appendChild(div);
+ }
+}
+
+/* ══════════════════════════════════════════
+ LIBRARY RENDER (only show unlocked spells)
+══════════════════════════════════════════ */
+
+
+
+/* ══════════════════════════════════════════
+ EQUIP / UNEQUIP
+══════════════════════════════════════════ */
+function equipSpell(spellId, e) {
+ e.stopPropagation();
+ if (equippedSlots.includes(spellId)) { showToast('Sort déjà équipé !', 'error'); return; }
+ const freeSlot = equippedSlots.indexOf(null);
+ if (freeSlot === -1) { showToast('Aucun emplacement libre !', 'error'); return; }
+ equippedSlots[freeSlot] = spellId;
+ renderSlots(); renderArchive(); saveSpellState();
+ const spell = SPELL_DB.find(s => s.id === spellId);
+ showToast(`${spell.icon} ${spell.name} équipé`, 'success');
+}
+
+function unequipSpell(slotIndex, e) {
+ e.stopPropagation();
+ const sid = equippedSlots[slotIndex];
+ if (!sid) return;
+ equippedSlots[slotIndex] = null;
+ if (cooldowns[sid]) delete cooldowns[sid];
+ renderSlots(); renderArchive(); saveSpellState();
+}
+
+/* ══════════════════════════════════════════
+ CAST
+══════════════════════════════════════════ */
+function castSpell(slotIndex) {
+ const sid = equippedSlots[slotIndex];
+ if (!sid) return;
+ const spell = SPELL_DB.find(s => s.id === sid);
+ if (!spell) return;
+ if ((cooldowns[sid]||0) > 0) { showToast(`⏳ Encore ${cooldowns[sid]} tour(s) !`, 'error'); return; }
+ const curMPEl = document.getElementById('curMP');
+ const curMP = parseInt(curMPEl.value) || 0;
+ if (curMP < spell.cost) { showToast('❌ Mana insuffisant !', 'error'); addLog(`Échec — ${spell.name} (mana insuffisant)`, 'log-error'); return; }
+ curMPEl.value = curMP - spell.cost;
+ updateBars();
+ cooldowns[sid] = spell.cd;
+ const slotEl = document.getElementById('slot-' + slotIndex);
+ if (slotEl) { slotEl.classList.add('casting'); setTimeout(() => slotEl.classList.remove('casting'), 500); }
+ const dmgText = spell.dmg !== '—' ? ` ⚔️${spell.dmg}` : '';
+ const effText = spell.effect !== '—' ? ` | ${spell.effect}` : '';
+ addLog(`✦ ${spell.name}${dmgText}${effText} (−${spell.cost} MP)`, 'log-cast');
+ showToast(`${spell.icon} ${spell.name} lancé !`, 'success');
+ renderSlots(); saveSpellState();
+}
+
+/* ══════════════════════════════════════════
+ TURN / REST
+══════════════════════════════════════════ */
+function endTurn() {
+ const maxMP = parseInt(document.getElementById('maxMP').value) || 0;
+ const curMP = parseInt(document.getElementById('curMP').value) || 0;
+ const rec = Math.round(maxMP * 0.10);
+ document.getElementById('curMP').value = Math.min(curMP + rec, maxMP);
+ updateBars();
+ let cdChanged = false;
+ for (const sid in cooldowns) {
+ if (cooldowns[sid] > 0) { cooldowns[sid]--; cdChanged = true; }
+ if (cooldowns[sid] <= 0) delete cooldowns[sid];
+ }
+ if (cdChanged) renderSlots();
+ addLog(`Tour terminé — Regen +${rec} MP`, 'log-regen');
+ saveSpellState();
+}
+
+function fullRest() {
+ document.getElementById('curHP').value = document.getElementById('maxHP').value;
+ document.getElementById('curMP').value = document.getElementById('maxMP').value;
+ cooldowns = {};
+ updateBars(); renderSlots();
+ addLog('🌙 Repos long — HP/MP restaurés, sorts rechargés', 'log-regen');
+ showToast('Repos terminé — Tout restauré', 'success');
+ saveSpellState();
+}
+
+/* ══════════════════════════════════════════
+ STATS (preserved from original)
+══════════════════════════════════════════ */
+function updateCalculatedStats() {
+ const vit = parseInt(document.getElementById('attr_vit').value) || 0;
+ document.getElementById('maxHP').value = 10 + (vit * 2);
+ document.getElementById('stat_def').value = Math.floor(vit / 10);
+ const spi = parseInt(document.getElementById('attr_spi').value) || 0;
+ document.getElementById('maxMP').value = spi * 4;
+ updateBars();
+}
+
+function distribute(attrId) {
+ if (bonusPoints > 0) {
+ const el = document.getElementById(attrId);
+ el.value = parseInt(el.value) + 1;
+ bonusPoints--;
+ updateUI(); updateCalculatedStats();
+ }
+}
+
+function addXP() {
+ const gainInput = document.getElementById('gain_xp');
+ const charXPInput = document.getElementById('char_xp');
+ charXPInput.value = (parseInt(charXPInput.value)||0) + (parseInt(gainInput.value)||0);
+ gainInput.value = '';
+ checkLevelUp();
+}
+
+function checkLevelUp() {
+ let currentXP = parseInt(document.getElementById('char_xp').value) || 0;
+ let lv = parseInt(document.getElementById('char_lv').value) || 1;
+ const oldLevel = lv;
+ let leveledUp = false;
+ let costToNext = xpCosts[lv - 1];
+
+ while (costToNext && currentXP >= costToNext && lv < 100) {
+ currentXP -= costToNext;
+ lv++;
+ leveledUp = true;
+ ['attr_for','attr_vit','attr_agi','attr_spi','attr_int','attr_luk'].forEach(id => {
+ const el = document.getElementById(id);
+ if (el) el.value = parseInt(el.value) + 1;
+ });
+ bonusPoints += 2;
+ costToNext = xpCosts[lv - 1];
+ }
+
+ document.getElementById('char_xp').value = currentXP;
+ document.getElementById('char_lv').value = lv;
+ document.getElementById('next_lv_xp').value = costToNext || 'MAX';
+ playerLevel = lv;
+
+ if (leveledUp) {
+ triggerLevelUpEffect();
+ updateRank(lv);
+ addLog(`✦ NIVEAU ${lv} ATTEINT ! +2 points d'évolution`, 'log-level');
+ checkNewUnlocks(oldLevel, lv);
+ renderArchive(); // refresh archive with newly unlocked spells
+ }
+ updateUI(); updateCalculatedStats();
+}
+
+function triggerLevelUpEffect() {
+ const flash = document.getElementById('flash-effect');
+ flash.style.animation = 'none'; flash.offsetHeight;
+ flash.style.animation = 'lvlFlash 1.2s ease-out';
+ document.getElementById('curHP').value = document.getElementById('maxHP').value;
+ document.getElementById('curMP').value = document.getElementById('maxMP').value;
+}
+
+function updateUI() {
+ document.getElementById('bonus_pts').innerText = bonusPoints;
+ const container = document.getElementById('stats_container');
+ if (bonusPoints > 0) container.classList.add('can-add');
+ else container.classList.remove('can-add');
+}
+
+function updateRank(lv) {
+ const badge = document.getElementById('rank_badge');
+ const title = document.getElementById('rank_title');
+ let r='F', t='Le Débutant', c='#888';
+ if (lv>=91){r='S';t='Le Monarque';c='#ff00ff';}
+ else if(lv>=76){r='A';t='Le Maître';c='#ff4400';}
+ else if(lv>=61){r='B';t="L'Élite";c='#ffcc00';}
+ else if(lv>=41){r='C';t='Le Pilier';c='#00ff88';}
+ else if(lv>=26){r='D';t="L'Expert local";c='#00d4ff';}
+ else if(lv>=11){r='E';t='Le Chasseur Certifié';c='#fff';}
+ badge.innerText=r; badge.style.color=c; badge.style.borderColor=c;
+ badge.style.boxShadow=`0 0 20px ${c}, 0 0 40px ${c}40`;
+ title.innerText=t; title.style.color=c;
+}
+
+function updateBars() {
+ const cHP=parseInt(document.getElementById('curHP').value)||0;
+ const mHP=parseInt(document.getElementById('maxHP').value)||1;
+ document.getElementById('hpFill').style.width=Math.min((cHP/mHP)*100,100)+'%';
+ const cMP=parseInt(document.getElementById('curMP').value)||0;
+ const mMP=parseInt(document.getElementById('maxMP').value)||1;
+ document.getElementById('mpFill').style.width=Math.min((cMP/mMP)*100,100)+'%';
+ document.getElementById('mp_recov_val').innerText='+'+Math.round(mMP*0.10);
+ // Update slot mana states without full re-render
+ updateSlotManaStates(cMP);
+}
+
+function updateSlotManaStates(curMP) {
+ for (let i = 0; i < 6; i++) {
+ const sid = equippedSlots[i];
+ const slotEl = document.getElementById('slot-' + i);
+ if (!slotEl || !sid) continue;
+ const spell = SPELL_DB.find(s => s.id === sid);
+ if (!spell) continue;
+ const onCd = (cooldowns[sid] || 0) > 0;
+ slotEl.classList.toggle('no-mana', !onCd && curMP < spell.cost);
+ }
+}
+
+/* ══════════════════════════════════════════
+ SAVE / LOAD
+══════════════════════════════════════════ */
+const fields=['char_name','char_lv','char_xp','quest_text','stat_atk','stat_crit','stat_spd','curHP','curMP','attr_for','attr_vit','attr_agi','attr_spi','attr_int','attr_luk','eq_mainD','eq_mainG','eq_acc1','eq_acc2','eq_head','eq_torso','eq_legs','eq_feet','inv_text','inv_gold'];
+
+function saveSpellState() {
+ localStorage.setItem('saveVersion', 'v3');
+ localStorage.setItem('equippedSlots', JSON.stringify(equippedSlots));
+ localStorage.setItem('cooldowns', JSON.stringify(cooldowns));
+}
+
+function resetToBase() {
+ Object.entries(CLASSE_INFO.statsBase).forEach(([k,v]) => {
+ document.getElementById('attr_'+k).value = v;
+ });
+ document.getElementById('char_lv').value = 1;
+ document.getElementById('char_xp').value = 0;
+ document.getElementById('char_name').value = '';
+ document.getElementById('quest_text').value = '';
+ document.getElementById('stat_atk').value = '';
+ document.getElementById('stat_crit').value = '';
+ document.getElementById('stat_spd').value = '';
+ document.getElementById('curHP').value = 10 + (CLASSE_INFO.statsBase.vit * 2);
+ document.getElementById('maxHP').value = 10 + (CLASSE_INFO.statsBase.vit * 2);
+ document.getElementById('curMP').value = CLASSE_INFO.statsBase.spi * 4;
+ document.getElementById('maxMP').value = CLASSE_INFO.statsBase.spi * 4;
+ document.getElementById('inv_text').value = '';
+ document.getElementById('inv_gold').value = '';
+ ['eq_mainD','eq_mainG','eq_acc1','eq_acc2','eq_head','eq_torso','eq_legs','eq_feet'].forEach(id => document.getElementById(id).value='');
+ bonusPoints = 0;
+ playerLevel = 1;
+ equippedSlots = [null,null,null,null,null,null];
+ cooldowns = {};
+}
+
+function hardReset() {
+ if (!confirm('Réinitialiser complètement la fiche ? Toutes les données seront perdues.')) return;
+ localStorage.clear();
+ resetToBase();
+ updateCalculatedStats();
+ document.getElementById('next_lv_xp').value = xpCosts[0];
+ updateRank(1);
+ updateUI();
+ renderSlots();
+ renderArchive();
+ renderCooldowns();
+ showToast('Fiche réinitialisée', 'success');
+}
+
+function saveData() {
+ fields.forEach(id => localStorage.setItem(id, document.getElementById(id).value));
+ localStorage.setItem('bonusPoints', bonusPoints);
+ localStorage.setItem('playerLevel', playerLevel);
+ localStorage.setItem('hasSave', 'v3_MAGICIEN');
+ saveSpellState();
+ showToast('Système mis à jour', 'success');
+}
+
+/* ══════════════════════════════════════════
+ UTILITIES
+══════════════════════════════════════════ */
+function showToast(msg, type='') {
+ const t = document.getElementById('toast');
+ t.textContent = msg;
+ t.className = 'toast show' + (type ? ' toast-'+type : '');
+ clearTimeout(window._toastTimer);
+ window._toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+}
+
+function addLog(msg, cls='') {
+ const log = document.getElementById('cast-log');
+ const now = new Date();
+ const time = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+ const entry = document.createElement('div');
+ entry.className = 'log-entry ' + cls;
+ entry.textContent = `[${time}] ${msg}`;
+ log.insertBefore(entry, log.firstChild);
+ while (log.children.length > 25) log.removeChild(log.lastChild);
+}
+
+/* ══════════════════════════════════════════
+ INIT
+══════════════════════════════════════════ */
+window.onload = () => {
+ document.getElementById('badge_class').innerText = CLASSE_INFO.nom;
+ const hasSave = localStorage.getItem('hasSave') === 'v3_MAGICIEN';
+
+ if (hasSave) {
+ fields.forEach(id => {
+ const v = localStorage.getItem(id);
+ if (v !== null) document.getElementById(id).value = v;
+ });
+ bonusPoints = parseInt(localStorage.getItem('bonusPoints')) || 0;
+ const savedPL = localStorage.getItem('playerLevel');
+ if (savedPL) playerLevel = parseInt(savedPL);
+ } else {
+ resetToBase();
+ }
+
+ // Load spell state — v3 format check (array of exactly 6)
+ try {
+ const SAVE_VERSION = 'v3';
+ const savedVer = localStorage.getItem('saveVersion');
+ if (savedVer === SAVE_VERSION) {
+ const es = localStorage.getItem('equippedSlots');
+ if (es) {
+ const parsed = JSON.parse(es);
+ if (Array.isArray(parsed) && parsed.length === 6) {
+ equippedSlots = parsed;
+ } else {
+ equippedSlots = [null,null,null,null,null,null];
+ }
+ }
+ const cd = localStorage.getItem('cooldowns');
+ if (cd) cooldowns = JSON.parse(cd);
+ } else {
+ // Format ancien ou première ouverture → reset slots uniquement
+ equippedSlots = [null,null,null,null,null,null];
+ cooldowns = {};
+ localStorage.setItem('saveVersion', SAVE_VERSION);
+ }
+ } catch(e) {
+ equippedSlots = [null,null,null,null,null,null];
+ cooldowns = {};
+ }
+
+ updateCalculatedStats();
+ let lv = parseInt(document.getElementById('char_lv').value) || 1;
+ document.getElementById('next_lv_xp').value = xpCosts[lv-1] || 'MAX';
+ playerLevel = lv;
+ updateRank(lv);
+ updateUI();
+ renderSlots();
+ renderArchive();
+};
+
+/* ══════════════════════════════════════════
+ ARCHIVE
+══════════════════════════════════════════ */
+let archiveFilter = 'all';
+let modalSpellId = null;
+
+const SCHOOL_DESCS = {
+ 'Pyromancien': 'École du Feu — Maîtrise des flammes, dégâts sur la durée (DoT Brûlure). Synergise avec tous les éléments.',
+ 'Cryomancien': 'École de la Glace — Contrôle et ralentissement. Slow, Immobilisation et Freeze pour dominer le champ de bataille.',
+ 'Géomancien': 'École de la Terre — Tank et contrôle de terrain. Boucliers, Déséquilibre et blocages tactiques.',
+ 'Aéromancien': 'École du Vent — Vitesse et multi-hits. Actions supplémentaires, esquive et déplacements de masse.',
+ 'Fulgurance': 'École de la Foudre — Burst pur et AoE. Surcharge, rebonds électriques et dégâts instantanés massifs.',
+};
+
+const LEVEL_LABELS = { 1:'Initié', 2:'Apprenti', 3:'Adepte', 4:'Expert', 5:'Maître' };
+
+function archFilter(school, btn) {
+ archiveFilter = school;
+ document.querySelectorAll('.arch-filter').forEach(b => b.classList.remove('active'));
+ btn.classList.add('active');
+ renderArchive();
+}
+
+function archEquipSpell(spellId, e) {
+ e.stopPropagation();
+ if (equippedSlots.includes(spellId)) return;
+ const freeSlot = equippedSlots.indexOf(null);
+ if (freeSlot === -1) { showToast('Aucun emplacement libre !', 'error'); return; }
+ equippedSlots[freeSlot] = spellId;
+ renderSlots();
+ renderArchive();
+ saveSpellState();
+ const spell = SPELL_DB.find(s => s.id === spellId);
+ showToast(spell.icon + ' ' + spell.name + ' équipé', 'success');
+}
+
+function renderArchive() {
+ const grid = document.getElementById('archive-grid');
+ const countEl = document.getElementById('archive-count');
+ grid.innerHTML = '';
+
+ const unlocked = getUnlockedSpells();
+ const filtered = archiveFilter === 'all' ? unlocked : unlocked.filter(s => s.school === archiveFilter);
+ countEl.textContent = unlocked.length + ' / ' + SPELL_DB.length + ' sorts débloqués';
+
+ if (filtered.length === 0) {
+ grid.innerHTML = '<div class="archive-empty">AUCUN SORT DÉBLOQUÉ<br><span style="font-size:0.8em;color:#1a1a1a;">Montez en niveau pour débloquer des sorts</span></div>';
+ return;
+ }
+
+ const SCHOOLS = ['Pyromancien','Cryomancien','Géomancien','Aéromancien','Fulgurance'];
+ const SCHOOL_META = {
+ 'Pyromancien': { icon:'🔥', color:'#ff6420', bg:'rgba(255,100,30,0.08)', desc:'Feu — DoT & Brûlure' },
+ 'Cryomancien': { icon:'❄️', color:'#64c8ff', bg:'rgba(100,200,255,0.06)', desc:'Glace — Contrôle & Slow' },
+ 'Géomancien': { icon:'🪨', color:'#c8a060', bg:'rgba(200,160,80,0.06)', desc:'Terre — Tank & Bouclier' },
+ 'Aéromancien': { icon:'💨', color:'#80ff90', bg:'rgba(128,255,144,0.05)', desc:'Vent — Vitesse & Multi-hit' },
+ 'Fulgurance': { icon:'⚡', color:'#ffe040', bg:'rgba(255,224,64,0.06)', desc:'Foudre — Burst & AoE' },
+ };
+ const LEVEL_META = {
+ 1: { label:'Niveau I', name:'Initié', color:'#888', border:'rgba(136,136,136,0.4)' },
+ 2: { label:'Niveau II', name:'Apprenti', color:'#5bc4ff', border:'rgba(91,196,255,0.4)' },
+ 3: { label:'Niveau III', name:'Adepte', color:'#80ff80', border:'rgba(128,255,128,0.4)' },
+ 4: { label:'Niveau IV', name:'Expert', color:'#ffd700', border:'rgba(255,215,0,0.4)' },
+ 5: { label:'Niveau V', name:'Maître', color:'#ff80ff', border:'rgba(255,128,255,0.4)' },
+ };
+
+ // Determine which schools to show
+ const schoolsToShow = archiveFilter === 'all'
+ ? SCHOOLS.filter(s => filtered.some(sp => sp.school === s))
+ : [archiveFilter];
+
+ schoolsToShow.forEach(school => {
+ const meta = SCHOOL_META[school];
+ const schoolSpells = filtered.filter(s => s.school === school);
+ if (!schoolSpells.length) return;
+
+ // ── School group container
+ const group = document.createElement('div');
+ group.className = 'arch-school-group';
+
+ // ── School header
+ const header = document.createElement('div');
+ header.className = 'arch-school-header';
+ header.style.borderLeftColor = meta.color;
+ header.style.color = meta.color;
+ header.style.background = meta.bg;
+ header.innerHTML = `
+ <span class="arch-school-header-icon">${meta.icon}</span>
+ <span class="arch-school-header-name">${school}</span>
+ <span class="arch-school-count">${schoolSpells.length} sort${schoolSpells.length > 1 ? 's' : ''}</span>
+ <span class="arch-school-header-desc">${meta.desc}</span>
+ `;
+ group.appendChild(header);
+
+ // ── Group by spell level within school
+ const levels = [...new Set(schoolSpells.map(s => s.spellLevel))].sort((a,b) => a-b);
+
+ levels.forEach(lv => {
+ const lvMeta = LEVEL_META[lv];
+ const lvSpells = schoolSpells.filter(s => s.spellLevel === lv);
+
+ // Level sub-header
+ const lvHeader = document.createElement('div');
+ lvHeader.className = 'arch-level-header';
+ lvHeader.innerHTML = `
+ <span class="arch-level-pill lvl-${lv}" style="color:${lvMeta.color};border-color:${lvMeta.border}">${lvMeta.label}</span>
+ <span class="arch-level-label-text" style="color:${lvMeta.color}">${lvMeta.name}</span>
+ <div class="arch-level-line" style="background:${lvMeta.color}"></div>
+ `;
+
+ // Cards row
+ const row = document.createElement('div');
+ row.className = 'arch-cards-row';
+
+ lvSpells.forEach(spell => {
+ const isEquipped = equippedSlots.includes(spell.id);
+ const card = document.createElement('div');
+ card.className = 'arch-card' + (isEquipped ? ' arch-equipped' : '');
+ card.dataset.school = spell.school;
+ card.dataset.id = spell.id;
+ card.onclick = (e) => { if (!e.target.closest('.arch-equip-btn')) openModal(spell.id); };
+
+ card.innerHTML = `
+ <div class="arch-card-stripe" style="background:linear-gradient(90deg,${meta.color},transparent)"></div>
+ <div class="arch-card-inner">
+ <div class="arch-card-level-badge">
+ <span class="arch-lvl-num" style="color:${lvMeta.color};border-color:${lvMeta.border}">${lvMeta.label}</span>
+ <span class="arch-lvl-name" style="color:${lvMeta.color}">${lvMeta.name}</span>
+ </div>
+ <div class="arch-card-top">
+ <div class="arch-card-icon">${spell.icon}</div>
+ <div class="arch-card-title">
+ <div class="arch-card-name">${spell.name}</div>
+ <div class="arch-card-school-tag" style="color:${meta.color}">${school}</div>
+ </div>
+ </div>
+ <div class="arch-card-stats">
+ <div class="arch-stat-row">
+ <span class="arch-stat-label">💧 Mana</span>
+ <span class="arch-stat-val" style="color:var(--mp)">${spell.cost} MP</span>
+ </div>
+ <div class="arch-stat-row">
+ <span class="arch-stat-label">⏳ CD</span>
+ <span class="arch-stat-val" style="color:var(--hp)">${spell.cd}T</span>
+ </div>
+ ${spell.dmg !== '—' ? `<div class="arch-stat-row">
+ <span class="arch-stat-label">⚔️ Dégâts</span>
+ <span class="arch-stat-val" style="color:#ff8888">${spell.dmg}</span>
+ </div>` : ''}
+ ${spell.effect !== '—' ? `<div class="arch-stat-row">
+ <span class="arch-stat-label">✦ Effet</span>
+ <span class="arch-stat-val" style="color:var(--green);font-size:0.56em">${spell.effect}</span>
+ </div>` : ''}
+ </div>
+ <div class="arch-card-desc">${spell.desc}</div>
+ <div class="arch-card-footer">
+ <button class="arch-equip-btn ${isEquipped ? 'arch-btn-equipped' : ''}"
+ onclick="archEquipSpell('${spell.id}', event)"
+ ${isEquipped ? 'disabled' : ''}>
+ ${isEquipped ? '✓ Équipé' : '＋ Équiper'}
+ </button>
+ <span class="arch-detail-hint">Détail →</span>
+ </div>
+ </div>
+ `;
+ row.appendChild(card);
+ });
+
+ const lvGroup = document.createElement('div');
+ lvGroup.className = 'arch-level-group';
+ lvGroup.appendChild(lvHeader);
+ lvGroup.appendChild(row);
+ group.appendChild(lvGroup);
+ });
+
+ grid.appendChild(group);
+ });
+}
+
+
+/* ── MODAL ── */
+function openModal(spellId) {
+ const spell = SPELL_DB.find(s => s.id === spellId);
+ if (!spell) return;
+ modalSpellId = spellId;
+
+ const schoolColors = {
+ 'Pyromancien':'#ff6420','Cryomancien':'#64c8ff',
+ 'Géomancien':'#c8a060','Aéromancien':'#80ff90','Fulgurance':'#ffe040'
+ };
+ const col = schoolColors[spell.school] || '#888';
+
+ document.getElementById('modal-icon').textContent = spell.icon;
+ document.getElementById('modal-name').textContent = spell.name;
+ document.getElementById('modal-school').innerHTML = `<span style="color:${col}">${spell.school}</span> &nbsp;·&nbsp; ${SCHOOL_DESCS[spell.school] || ''}`;
+ document.getElementById('modal-level').textContent = 'Niv.' + spell.spellLevel + ' — ' + (LEVEL_LABELS[spell.spellLevel]||'');
+ document.getElementById('modal-cost').textContent = spell.cost + ' MP';
+ document.getElementById('modal-cd').textContent = spell.cd + (spell.cd>1?' tours':' tour');
+
+ // Dégâts
+ const dmgSection = document.getElementById('modal-dmg-section');
+ if (spell.dmg !== '—') {
+ dmgSection.style.display = 'block';
+ document.getElementById('modal-dmg').textContent = spell.dmg;
+ } else {
+ dmgSection.style.display = 'none';
+ }
+
+ // Description complète
+ document.getElementById('modal-desc').textContent = spell.desc;
+
+ // Effets
+ const effSection = document.getElementById('modal-effect-section');
+ if (spell.effect !== '—') {
+ effSection.style.display = 'block';
+ document.getElementById('modal-effect').textContent = spell.effect;
+ } else {
+ effSection.style.display = 'none';
+ }
+
+ // Equip button
+ const equipBtn = document.getElementById('modal-equip-btn');
+ const isEquipped = equippedSlots.includes(spellId);
+ if (isEquipped) {
+ equipBtn.textContent = '✓ Déjà équipé';
+ equipBtn.className = 'modal-equip-btn modal-equipped';
+ } else {
+ equipBtn.textContent = '+ Équiper ce sort';
+ equipBtn.className = 'modal-equip-btn';
+ }
+
+ document.getElementById('modal-unlock-tag').textContent = 'Débloqué au niveau ' + spell.unlockAt;
+
+ document.getElementById('modal-overlay').classList.add('open');
+}
+
+function closeModal(e) {
+ if (e.target === document.getElementById('modal-overlay')) closeModalDirect();
+}
+function closeModalDirect() {
+ document.getElementById('modal-overlay').classList.remove('open');
+ modalSpellId = null;
+}
+
+function modalEquip() {
+ if (!modalSpellId) return;
+ if (equippedSlots.includes(modalSpellId)) return;
+ const freeSlot = equippedSlots.indexOf(null);
+ if (freeSlot === -1) { showToast('Aucun emplacement libre !', 'error'); return; }
+ equippedSlots[freeSlot] = modalSpellId;
+ renderSlots(); renderArchive(); saveSpellState();
+ const spell = SPELL_DB.find(s => s.id === modalSpellId);
+ showToast(spell.icon + ' ' + spell.name + ' équipé', 'success');
+ // Update button
+ const equipBtn = document.getElementById('modal-equip-btn');
+ equipBtn.textContent = '✓ Déjà équipé';
+ equipBtn.className = 'modal-equip-bt

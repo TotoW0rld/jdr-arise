@@ -1,0 +1,289 @@
+import { useState } from 'react'
+import { activeMap, tokenHp, tokenName } from '../game/reducer'
+import { uid } from '../game/rules'
+import { SLOTS, VISION, type GameState, type Player, type Slot, type Vision } from '../game/types'
+import { addAsset, currentSave, dispatch } from '../net/session'
+import { Btn, Win, download, readFile } from './kit'
+import type { MonsterDraft, Tool } from './map'
+
+type Tab = 'combat' | 'carte' | 'tresors' | 'scenario' | 'session'
+const Field = ({ label, children, className = '' }: { label: string; children: React.ReactNode; className?: string }) => (
+  <label className={`block ${className}`}><span className="label">{label}</span>{children}</label>
+)
+
+/** Réduit l'image importée pour qu'elle voyage vite entre les joueurs. */
+async function loadMapImage(file: File) {
+  const img = new Image()
+  img.src = await readFile(file, 'dataURL')
+  await img.decode()
+  const k = Math.min(1, 2048 / Math.max(img.width, img.height))
+  const cv = document.createElement('canvas')
+  cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k)
+  cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height)
+  return { data: cv.toDataURL('image/jpeg', 0.85), ratio: img.height / img.width }
+}
+
+function Combat({ state, selected, tool, setTool }: { state: GameState; selected: string | null; tool: Tool; setTool: (t: Tool) => void }) {
+  const map = activeMap(state)
+  const tokens = state.tokens.filter(t => t.mapId === map.id)
+  const sel = tokens.find(t => t.id === selected)
+  const [amount, setAmount] = useState(5)
+  const [xp, setXp] = useState('')
+  const [m, setM] = useState<MonsterDraft>({ name: 'Gobelin', hp: 12, init: 0, xp: 50, atk: '1d6' })
+  const set = (patch: Partial<MonsterDraft>) => { const next = { ...m, ...patch }; setM(next); if (tool.kind === 'monster') setTool({ kind: 'monster', monster: next }) }
+  return (
+    <div className="space-y-3">
+      <div className="space-y-1.5">
+        {!state.combat ? (
+          <Btn on className="w-full py-1.5" onClick={() => dispatch({ type: 'startCombat' })}>⚔ Lancer le combat (initiative)</Btn>
+        ) : (
+          <>
+            <Btn on className="w-full py-1.5" onClick={() => dispatch({ type: 'endTurn' })}>Tour suivant ›</Btn>
+            <div className="flex gap-1.5 items-end">
+              <Field label="XP à répartir" className="flex-1">
+                <input type="number" min={0} className="input" value={xp} placeholder={String(state.combat.xpPool)} onChange={e => setXp(e.target.value)} />
+              </Field>
+              <Btn onClick={() => { dispatch({ type: 'endCombat', xp: xp === '' ? undefined : +xp }); setXp('') }}>Fin du combat</Btn>
+            </div>
+            <p className="text-xs text-dim">Cagnotte : {state.combat.xpPool} XP (monstres vaincus), partagée entre les joueurs engagés.</p>
+          </>
+        )}
+        <Btn className="w-full" onClick={() => confirm('Repos long : restaurer PV/MP et cooldowns de tous les joueurs ?') && dispatch({ type: 'rest' })}>🌙 Repos long</Btn>
+      </div>
+
+      <div className="border border-line p-2">
+        <div className="label mb-1">Token sélectionné</div>
+        {!sel ? <p className="text-sm text-dim">Cliquez un token sur la carte ou dans la liste.</p> : (
+          <div className="space-y-1.5">
+            <div className="flex justify-between"><span className="font-bold">{tokenName(state, sel)}</span><span className="font-mono text-hp">{tokenHp(state, sel).join(' / ')} PV</span></div>
+            <div className="flex gap-1.5">
+              <input type="number" min={1} aria-label="Montant" className="input w-16!" value={amount} onChange={e => setAmount(Math.max(1, +e.target.value || 1))} />
+              <Btn danger className="flex-1" onClick={() => dispatch({ type: 'applyHp', tokenId: sel.id, delta: -amount })}>− Dégâts</Btn>
+              <Btn className="flex-1" onClick={() => dispatch({ type: 'applyHp', tokenId: sel.id, delta: amount })}>+ Soin</Btn>
+            </div>
+            <div className="flex gap-1.5">
+              <Btn className="flex-1" on={sel.light > 0} onClick={() => dispatch({ type: 'setLight', tokenId: sel.id, on: !sel.light })}>🔥 Torche</Btn>
+              {sel.monster && <Btn danger className="flex-1" onClick={() => dispatch({ type: 'removeToken', tokenId: sel.id })}>Retirer</Btn>}
+            </div>
+            {sel.monster && (
+              <div>
+                <div className="label">Attaquer ({sel.monster.atk}) →</div>
+                <div className="flex flex-wrap gap-1 mt-0.5">
+                  {tokens.filter(t => t.playerId).map(t => <Btn key={t.id} danger onClick={() => dispatch({ type: 'monsterAttack', tokenId: sel.id, targetId: t.id })}>{tokenName(state, t)}</Btn>)}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="border border-line p-2 space-y-1.5">
+        <div className="label">Nouveau monstre</div>
+        <div className="grid grid-cols-4 gap-1.5">
+          <Field label="Nom" className="col-span-4"><input className="input" value={m.name} maxLength={30} onChange={e => set({ name: e.target.value })} /></Field>
+          <Field label="PV"><input type="number" min={1} className="input" value={m.hp} onChange={e => set({ hp: +e.target.value })} /></Field>
+          <Field label="Init"><input type="number" className="input" value={m.init} onChange={e => set({ init: +e.target.value })} /></Field>
+          <Field label="XP"><input type="number" min={0} className="input" value={m.xp} onChange={e => set({ xp: +e.target.value })} /></Field>
+          <Field label="Attaque"><input className="input" value={m.atk} onChange={e => set({ atk: e.target.value })} /></Field>
+        </div>
+        <Btn className="w-full" on={tool.kind === 'monster'} onClick={() => setTool(tool.kind === 'monster' ? { kind: 'move' } : { kind: 'monster', monster: m })}>
+          {tool.kind === 'monster' ? 'Cliquez une case de la carte… (annuler)' : 'Placer sur la carte'}
+        </Btn>
+      </div>
+    </div>
+  )
+}
+
+function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool: (t: Tool) => void }) {
+  const map = activeMap(state)
+  const [error, setError] = useState('')
+  const fogTool = (reveal: boolean): Tool => (tool.kind === 'fog' && tool.reveal === reveal ? { kind: 'move' } : { kind: 'fog', reveal })
+  return (
+    <div className="space-y-3">
+      <div>
+        <div className="label mb-1">Cartes</div>
+        <ul className="space-y-1">
+          {state.maps.map(m => (
+            <li key={m.id} className="flex gap-1.5">
+              <Btn className="flex-1 justify-start! truncate" on={m.id === map.id} onClick={() => dispatch({ type: 'setActiveMap', id: m.id })}>{m.name}</Btn>
+              {m.id !== map.id && <Btn danger aria-label={`Supprimer ${m.name}`} onClick={() => confirm(`Supprimer la carte « ${m.name} » et ses monstres ?`) && dispatch({ type: 'removeMap', id: m.id })}>✕</Btn>}
+            </li>
+          ))}
+        </ul>
+        <div className="flex gap-1.5 mt-1.5">
+          <label className="btn flex-1">
+            Importer une image
+            <input type="file" accept="image/*" className="sr-only" onChange={async e => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (!file) return
+              try {
+                const { data, ratio } = await loadMapImage(file)
+                dispatch({ type: 'addMap', name: file.name.replace(/\.[^.]+$/, ''), imageId: addAsset(data), cols: 24, rows: Math.round(24 * ratio) })
+                setError('')
+              } catch (err) { setError((err as Error).message || 'Image illisible') }
+            }} />
+          </label>
+          <Btn onClick={() => dispatch({ type: 'addMap', name: `Carte ${state.maps.length + 1}`, imageId: null, cols: 24, rows: 16 })}>Carte vide</Btn>
+        </div>
+        {error && <p role="alert" className="text-hp text-sm mt-1">{error}</p>}
+      </div>
+
+      <div className="grid grid-cols-2 gap-1.5" key={map.id}>
+        <Field label="Nom" className="col-span-2"><input className="input" defaultValue={map.name} maxLength={40} onBlur={e => dispatch({ type: 'updateMap', id: map.id, patch: { name: e.target.value } })} /></Field>
+        <Field label="Grille : colonnes"><input type="number" min={4} max={80} className="input" defaultValue={map.cols} onBlur={e => +e.target.value !== map.cols && dispatch({ type: 'updateMap', id: map.id, patch: { cols: +e.target.value } })} /></Field>
+        <Field label="Grille : lignes"><input type="number" min={4} max={80} className="input" defaultValue={map.rows} onBlur={e => +e.target.value !== map.rows && dispatch({ type: 'updateMap', id: map.id, patch: { rows: +e.target.value } })} /></Field>
+        <p className="col-span-2 text-xs text-dim">Ajustez colonnes/lignes pour caler la grille sur l'image (cela réinitialise le brouillard).</p>
+      </div>
+
+      <div>
+        <div className="label mb-1">Visibilité des joueurs</div>
+        <div className="grid grid-cols-3 gap-1">
+          {(Object.keys(VISION) as Vision[]).map(v => <Btn key={v} className="px-1! text-xs" on={map.vision === v} onClick={() => dispatch({ type: 'updateMap', id: map.id, patch: { vision: v } })}>{VISION[v].label}</Btn>)}
+        </div>
+        <Btn className="w-full mt-1.5" on={tool.kind === 'light'} onClick={() => setTool(tool.kind === 'light' ? { kind: 'move' } : { kind: 'light' })}>🔥 Poser / retirer une torche</Btn>
+        <p className="text-xs text-dim mt-1">Pénombre : vision à 6 cases. Grotte sombre : 1 case, sauf torche (rayon 5). La torche d'un token s'active depuis l'onglet Combat ou le HUD du joueur.</p>
+      </div>
+
+      <div>
+        <div className="label mb-1">Brouillard de guerre</div>
+        <Btn className="w-full" on={map.fog} onClick={() => dispatch({ type: 'updateMap', id: map.id, patch: { fog: !map.fog } })}>{map.fog ? 'Brouillard actif' : 'Brouillard désactivé'}</Btn>
+        {map.fog && (
+          <>
+            <div className="grid grid-cols-2 gap-1 mt-1.5">
+              <Btn on={tool.kind === 'fog' && tool.reveal} onClick={() => setTool(fogTool(true))}>Pinceau : révéler</Btn>
+              <Btn on={tool.kind === 'fog' && !tool.reveal} onClick={() => setTool(fogTool(false))}>Pinceau : masquer</Btn>
+              <Btn onClick={() => dispatch({ type: 'fogAll', reveal: true })}>Tout révéler</Btn>
+              <Btn onClick={() => dispatch({ type: 'fogAll', reveal: false })}>Tout masquer</Btn>
+            </div>
+            <p className="text-xs text-dim mt-1">Pinceau en vue 2D : glissez sur la carte, Maj pour un pinceau 3×3.</p>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function Tresors({ players }: { players: Player[] }) {
+  const withSheet = players.filter(p => p.character)
+  const [to, setTo] = useState('')
+  const [item, setItem] = useState({ name: '', desc: '', slot: '' as Slot | '', hp: '', mp: '', qty: 1 })
+  const [equip, setEquip] = useState(false)
+  const [xp, setXp] = useState(100)
+  const target = withSheet.find(p => p.id === to) ?? withSheet[0]
+  if (!target) return <p className="text-sm text-dim">Aucun joueur n'a encore de fiche.</p>
+  return (
+    <div className="space-y-3">
+      <Field label="Destinataire">
+        <select className="input" value={target.id} onChange={e => setTo(e.target.value)}>
+          {withSheet.map(p => <option key={p.id} value={p.id}>{p.character!.name} ({p.name})</option>)}
+        </select>
+      </Field>
+      <form className="border border-line p-2 grid grid-cols-3 gap-1.5" onSubmit={e => {
+        e.preventDefault()
+        dispatch({ type: 'giveItem', playerId: target.id, item: { ...item, slot: item.slot || undefined }, equip })
+        setItem({ ...item, name: '', desc: '' })
+      }}>
+        <div className="label col-span-3">Objet / butin</div>
+        <Field label="Nom" className="col-span-3"><input className="input" required value={item.name} maxLength={60} onChange={e => setItem({ ...item, name: e.target.value })} /></Field>
+        <Field label="Description" className="col-span-3"><input className="input" value={item.desc} maxLength={200} onChange={e => setItem({ ...item, desc: e.target.value })} /></Field>
+        <Field label="Emplacement" className="col-span-2">
+          <select className="input" value={item.slot} onChange={e => setItem({ ...item, slot: e.target.value as Slot | '' })}>
+            <option value="">— aucun (objet) —</option>
+            {(Object.keys(SLOTS) as Slot[]).map(s => <option key={s} value={s}>{SLOTS[s]}</option>)}
+          </select>
+        </Field>
+        <Field label="Quantité"><input type="number" min={1} max={999} className="input" value={item.qty} onChange={e => setItem({ ...item, qty: +e.target.value || 1 })} /></Field>
+        <Field label="Rend PV"><input className="input" placeholder="2d4" value={item.hp} onChange={e => setItem({ ...item, hp: e.target.value })} /></Field>
+        <Field label="Rend MP"><input className="input" placeholder="10" value={item.mp} onChange={e => setItem({ ...item, mp: e.target.value })} /></Field>
+        <label className="flex items-end gap-1.5 text-sm pb-1"><input type="checkbox" checked={equip} disabled={!item.slot} onChange={e => setEquip(e.target.checked)} /> Équiper</label>
+        <button className="btn btn-on col-span-3">Donner à {target.character!.name}</button>
+      </form>
+      <div className="border border-line p-2 flex gap-1.5 items-end">
+        <Field label="XP hors combat" className="flex-1"><input type="number" min={1} className="input" value={xp} onChange={e => setXp(+e.target.value || 0)} /></Field>
+        <Btn onClick={() => dispatch({ type: 'giveXp', playerId: target.id, amount: xp })}>Attribuer</Btn>
+      </div>
+    </div>
+  )
+}
+
+function Scenario({ state, players }: { state: GameState; players: Player[] }) {
+  const [quest, setQuest] = useState(state.quest)
+  const [msg, setMsg] = useState('')
+  const [to, setTo] = useState('')
+  const [step, setStep] = useState('')
+  const save = (scenario: GameState['scenario']) => dispatch({ type: 'setScenario', scenario })
+  return (
+    <div className="space-y-3">
+      <div>
+        <Field label="Mission en cours (affichée aux joueurs)"><textarea className="input" rows={2} maxLength={300} value={quest} onChange={e => setQuest(e.target.value)} /></Field>
+        <Btn className="w-full mt-1" onClick={() => dispatch({ type: 'setQuest', text: quest })}>Diffuser la mission</Btn>
+      </div>
+      <form className="space-y-1" onSubmit={e => { e.preventDefault(); dispatch({ type: 'message', text: msg, to: to || undefined }); setMsg('') }}>
+        <Field label="Message / directive"><textarea className="input" rows={2} required maxLength={500} value={msg} onChange={e => setMsg(e.target.value)} /></Field>
+        <div className="flex gap-1.5">
+          <select className="input" aria-label="Destinataire" value={to} onChange={e => setTo(e.target.value)}>
+            <option value="">Tous les joueurs</option>
+            {players.filter(p => p.role !== 'mj').map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+          <button className="btn btn-on">Envoyer</button>
+        </div>
+      </form>
+      <div>
+        <div className="label mb-1">Étapes du scénario (privé MJ)</div>
+        <ul className="space-y-1">
+          {state.scenario.map(s => (
+            <li key={s.id} className="flex gap-1.5 items-start text-sm">
+              <input type="checkbox" className="mt-1" checked={s.done} aria-label="Étape terminée" onChange={() => save(state.scenario.map(x => (x.id === s.id ? { ...x, done: !x.done } : x)))} />
+              <span className={`flex-1 whitespace-pre-wrap ${s.done ? 'line-through text-dim' : ''}`}>{s.text}</span>
+              <button className="text-dim hover:text-hp cursor-pointer" aria-label="Supprimer l'étape" onClick={() => save(state.scenario.filter(x => x.id !== s.id))}>✕</button>
+            </li>
+          ))}
+        </ul>
+        <form className="flex gap-1.5 mt-1.5" onSubmit={e => { e.preventDefault(); if (step.trim()) save([...state.scenario, { id: uid(), text: step.trim(), done: false }]); setStep('') }}>
+          <input className="input" placeholder="Nouvelle étape, note, rencontre…" maxLength={500} value={step} onChange={e => setStep(e.target.value)} />
+          <button className="btn">Ajouter</button>
+        </form>
+      </div>
+    </div>
+  )
+}
+
+function SessionTab({ state, players, isHost }: { state: GameState; players: Player[]; isHost: boolean }) {
+  return (
+    <div className="space-y-3">
+      <ul className="space-y-1">
+        {players.map(p => (
+          <li key={p.id} className="flex items-center gap-2 text-sm">
+            <span className={`w-2 h-2 rounded-full ${p.connected ? 'bg-emerald-400' : 'bg-dim'}`} title={p.connected ? 'Connecté' : 'Hors ligne'} />
+            <span className="flex-1 truncate">{p.name}{p.id === state.hostId && <span className="text-dim"> · hôte</span>}</span>
+            <Btn className="py-0!" onClick={() => dispatch({ type: 'setRole', playerId: p.id, role: p.role === 'mj' ? 'joueur' : 'mj' })}>{p.role === 'mj' ? 'MJ → Joueur' : 'Nommer MJ'}</Btn>
+          </li>
+        ))}
+      </ul>
+      {isHost
+        ? <Btn className="w-full" onClick={() => download(`partie-${state.code}.json`, currentSave())}>Exporter la sauvegarde (.json)</Btn>
+        : <p className="text-xs text-dim">La partie est sauvegardée automatiquement chez l'hôte ; lui seul peut l'exporter.</p>}
+    </div>
+  )
+}
+
+export function GmPanel({ state, isHost, selected, tool, setTool }: { state: GameState; isHost: boolean; selected: string | null; tool: Tool; setTool: (t: Tool) => void }) {
+  const [tab, setTab] = useState<Tab>('combat')
+  const players = Object.values(state.players)
+  const tabs: [Tab, string][] = [['combat', 'Combat'], ['carte', 'Carte'], ['tresors', 'Trésors'], ['scenario', 'Scénario'], ['session', 'Session']]
+  return (
+    <Win title="Maître du Jeu" className="w-72 flex flex-col min-h-0 max-h-full">
+      <div className="grid grid-cols-5 gap-px p-1.5 pb-0" role="tablist">
+        {tabs.map(([id, label]) => <Btn key={id} role="tab" aria-selected={tab === id} on={tab === id} className="px-0! text-[11px]!" onClick={() => setTab(id)}>{label}</Btn>)}
+      </div>
+      <div className="overflow-y-auto p-2">
+        {tab === 'combat' && <Combat state={state} selected={selected} tool={tool} setTool={setTool} />}
+        {tab === 'carte' && <Carte state={state} tool={tool} setTool={setTool} />}
+        {tab === 'tresors' && <Tresors players={players} />}
+        {tab === 'scenario' && <Scenario state={state} players={players} />}
+        {tab === 'session' && <SessionTab state={state} players={players} isHost={isHost} />}
+      </div>
+    </Win>
+  )
+}
