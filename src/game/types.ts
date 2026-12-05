@@ -50,9 +50,11 @@ export interface Character {
   atk: string // attaque de base, ex. "1d8"
 }
 export type Role = 'mj' | 'joueur'
-export interface Player { id: string; name: string; role: Role; character: Character | null; connected: boolean }
+export interface Player { id: string; name: string; role: Role; character: Character | null; connected: boolean
+  model?: string // id d'asset de la figurine 3D (.glb) dans session.assets, hors état
+}
 
-export interface Monster { name: string; hp: number; maxHp: number; init: number; xp: number; atk: string }
+export interface Monster { name: string; hp: number; maxHp: number; init: number; xp: number; atk: string; model?: string }
 export interface Token {
   id: string; mapId: string; x: number; y: number
   light: number // rayon de torche en cases, 0 = éteinte
@@ -65,6 +67,16 @@ export const VISION: Record<Vision, { label: string; radius: number; ambient: nu
   obscurite: { label: 'Grotte sombre', radius: 1.5, ambient: 0.06 },
 }
 export const TORCH_RADIUS = 5
+export type MapMode = 'grille' | 'scene'
+export type PropKind = 'arbre' | 'rocher' | 'muret' | 'caisses' | 'mur' | 'colonne' | 'eau' | 'tronc' | 'buisson'
+// shortcut: couvert visuel seulement, n'affecte ni la vision ni le combat ; l'appliquer si les règles de couvert sont jouées.
+export const PROPS: Record<PropKind, { label: string; cover: 'aucun' | 'partiel' | 'total' }> = {
+  arbre: { label: 'Arbre', cover: 'partiel' }, rocher: { label: 'Rocher', cover: 'partiel' },
+  muret: { label: 'Muret', cover: 'partiel' }, caisses: { label: 'Caisses', cover: 'partiel' },
+  mur: { label: 'Mur', cover: 'total' }, colonne: { label: 'Colonne', cover: 'total' },
+  eau: { label: 'Eau', cover: 'aucun' }, tronc: { label: 'Tronc', cover: 'partiel' }, buisson: { label: 'Buisson', cover: 'partiel' },
+}
+export interface MapProp { x: number; y: number; kind: PropKind; size?: number } // size : échelle en cases (2–4, ex. arbre sur un bloc 3×3), absent = 1
 export interface MapDef {
   id: string; name: string
   imageId: string | null // clé dans le magasin d'images (hors état, voir net/session)
@@ -73,6 +85,8 @@ export interface MapDef {
   fog: boolean
   revealed: string // '0'/'1' par case, ligne par ligne
   lights: { x: number; y: number; radius: number }[]
+  mode?: MapMode // absent = 'grille' (anciennes sauvegardes)
+  props?: MapProp[] // décor de couvert, au plus un par case ; absent = aucun
 }
 export interface Combat { order: { tokenId: string; init: number }[]; turn: number; round: number; xpPool: number }
 export interface LogEntry { id: number; kind: 'roll' | 'skill' | 'system' | 'mj' | 'hp'; text: string; to?: string; toast?: boolean

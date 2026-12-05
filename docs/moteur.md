@@ -31,13 +31,14 @@ Code : `src/game/reducer.ts`. Tests : `src/game/game.test.ts`. Ne tourne **que c
 | `moveToken {tokenId, x, y}` | Son token (MJ : tous) |
 | `setLight {tokenId, on}` | Torche portée |
 | `endTurn` | Fin de son tour (MJ : passe n'importe quel tour) |
+| `setModel {tokenId?, model}` | Figurine 3D : `model` = id d'asset (≤ 40 car., dans `session.assets`, existence non vérifiée) ou `null` pour retirer. Joueur : son `Player.model` (tokenId ignoré). MJ : `tokenId` monstre → `Monster.model`, token joueur → `Player.model` du joueur, sans tokenId → le sien |
 
 **MJ** :
 
 | Action | Effet |
 |---|---|
 | `setRole {playerId, role}` | Délègue / retire le rôle MJ (hôte ou MJ) |
-| `addMonster {monster, x, y}` / `removeToken` | Monstres |
+| `addMonster {monster, x, y}` / `removeToken` | Monstres (`monster.model?` : id de figurine, validé comme pour `setModel`) |
 | `applyHp {tokenId, delta}` | Dégâts (<0) / soins (>0) manuels |
 | `monsterAttack {tokenId, targetId}` | Jet d'attaque du monstre, défense déduite |
 | `startCombat` / `endCombat {xp?}` | Initiative ; fin = XP de `combat.xpPool` (ou montant forcé) partagée à parts égales |
@@ -45,8 +46,10 @@ Code : `src/game/reducer.ts`. Tests : `src/game/game.test.ts`. Ne tourne **que c
 | `allowSubclass {playerId, allowed}` | Autorise (ou retire) le choix de spécialisation : `Character.subclassAllowed`, journal privé au joueur |
 | `giveItem {playerId, item, equip?}` | Trésor dans l'inventaire ou équipé directement |
 | `rest` | Repos long pour tous |
-| `addMap` / `updateMap` / `setActiveMap` / `removeMap` | Cartes (pas de changement pendant un combat) |
+| `addMap` / `updateMap` / `setActiveMap` / `removeMap` | Cartes (pas de changement pendant un combat). `addMap {name, imageId, cols, rows, mode?, props?}` n'active **pas** la carte (passer par `setActiveMap`) ; `props` filtrés par `cleanProps` (type connu, case dans la grille, un par case, 2000 max). `updateMap.patch.mode` validé ; redimensionner retire torches et décor hors grille |
 | `fogPaint {cells, reveal}` / `fogAll {reveal}` | Brouillard |
+| `paintProps {cells, kind}` | Décor de couvert sur la carte active : index `y * cols + x`, 6400 cases max par action, `kind` pose/remplace, `null` retire |
+| `setProps {props}` | Remplace **tout** le décor de la carte active par `props` filtrés par `cleanProps` (comme `addMap`, `size` gardé seulement si entier 2–4, 2000 max : une carte 44 × 32 tient). Sert à appliquer ou annuler la détection automatique du décor (l'UI garde l'ancienne liste) |
 | `toggleLight {x, y}` | Torche fixe |
 | `setQuest {text}` / `message {to?, text}` / `setScenario {scenario}` | Mission, messages, notes privées MJ |
 

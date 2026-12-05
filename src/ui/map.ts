@@ -1,9 +1,11 @@
-import { tokenHp } from '../game/reducer'
-import { CLASSES, type GameState, type Player, type Token } from '../game/types'
+import { fitSize, tokenHp, type Action } from '../game/reducer'
+import { CLASSES, type GameState, type MapDef, type Player, type PropKind, type Token } from '../game/types'
+import { isVisible } from '../game/vision'
 
-export type MonsterDraft = { name: string; hp: number; init: number; xp: number; atk: string }
+export type MonsterDraft = { name: string; hp: number; init: number; xp: number; atk: string; model?: string }
 /** Outil carte du MJ (les joueurs sont toujours en 'move'). */
 export type Tool = { kind: 'move' } | { kind: 'fog'; reveal: boolean } | { kind: 'light' } | { kind: 'monster'; monster: MonsterDraft }
+  | { kind: 'prop'; prop: PropKind | null } // pinceau décor : null = gomme
 
 export interface MapProps {
   state: GameState
@@ -29,3 +31,23 @@ export function tokenLook(state: GameState, t: Token) {
     dead: hp <= 0,
   }
 }
+
+/** Cases touchées par le pinceau en (x, y) (Maj = 3×3), sans celles déjà peintes pendant ce glisser (`seen` est complété). */
+export function brushCells(map: MapDef, x: number, y: number, big: boolean, seen: Set<number>) {
+  const cells: number[] = [], r = big ? 1 : 0
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    const cx = x + dx, cy = y + dy, i = cy * map.cols + cx
+    if (cx >= 0 && cy >= 0 && cx < map.cols && cy < map.rows && !seen.has(i)) { seen.add(i); cells.push(i) }
+  }
+  return cells
+}
+/** Action envoyée par le pinceau de l'outil courant (brouillard ou décor), null si rien à envoyer. */
+export const brushAction = (tool: Tool, cells: number[]): Action | null =>
+  !cells.length ? null
+  : tool.kind === 'fog' ? { type: 'fogPaint', cells, reveal: tool.reveal }
+  : tool.kind === 'prop' ? { type: 'paintProps', cells, kind: tool.prop } : null
+
+/** Décor affiché : tout pour le MJ, seulement les cases visibles pour un joueur (même règle que les monstres). */
+export const shownProps = (map: MapDef, tokens: Token[], isMj: boolean) =>
+  (map.props ?? []).filter(p => isMj || isVisible(map, tokens, p.x, p.y))
+    .map(p => (p.size ? { ...p, size: fitSize(p.x, p.y, p.size, map.cols, map.rows) } : p))

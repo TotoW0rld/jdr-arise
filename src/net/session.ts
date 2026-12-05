@@ -5,10 +5,12 @@ import { useSyncExternalStore } from 'react'
 import { initialState, reduce, viewFor, type Action } from '../game/reducer'
 import { uid } from '../game/rules'
 import type { GameState, Role } from '../game/types'
+import { GLB_PREFIX, isAssetId, isImage, isModel, MAX_MODEL_BYTES } from './assets'
 import { saveGame, type Save } from './storage'
 
+export { MAX_MODEL_BYTES }
+
 const PREFIX = 'jdr-arise-v1-'
-const MAX_ASSET = 8_000_000 // caractères d'une data URL
 
 type Msg =
   | { t: 'hello'; name: string; role: Role }
@@ -23,7 +25,7 @@ export interface Session {
   isHost: boolean
   me: string // identifiant du joueur = pseudo normalisé, ce qui permet de reprendre sa fiche après reconnexion
   state: GameState | null
-  assets: Record<string, string> // images de carte (data URL), hors état pour ne pas les rediffuser à chaque action
+  assets: Record<string, string> // images de carte et figurines .glb (data URL), hors état pour ne pas les rediffuser à chaque action
 }
 
 let session: Session = { status: 'idle', isHost: false, me: '', state: null, assets: {} }
@@ -38,13 +40,11 @@ let retry: ReturnType<typeof setTimeout> | undefined
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 
 const playerIdOf = (name: string) => name.trim().toLowerCase().slice(0, 24)
-const isImage = (id: unknown, data: unknown): data is string =>
-  typeof id === 'string' && id.length <= 40 && typeof data === 'string' && data.startsWith('data:image/') && data.length <= MAX_ASSET
 export const newCode = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('')
 
 export function currentSave(): Save {
   const state = session.state!
-  const used = new Set(state.maps.map(m => m.imageId))
+  const used = new Set<string | null | undefined>([...state.maps.map(m => m.imageId), ...Object.values(state.players).map(p => p.model), ...state.tokens.map(t => t.monster?.model)])
   return { state, assets: Object.fromEntries(Object.entries(session.assets).filter(([id]) => used.has(id))), savedAt: Date.now() }
 }
 
@@ -93,12 +93,17 @@ export function hostGame(name: string, role: Role, save?: Save) {
         // même pseudo déjà connecté = reconnexion (onglet fermé sans 'close' WebRTC) : la nouvelle connexion remplace l'ancienne
         for (const [old, oid] of conns) if (oid === id) { conns.delete(old); old.close() } // retiré avant close : pas de 'leave'
         conns.set(conn, id)
-        // shortcut: toutes les images sont envoyées à la connexion ; n'envoyer que la carte active si les parties grossissent.
+        // shortcut: toutes les images et figurines sont envoyées à la connexion ; n'envoyer que la carte active si les parties grossissent.
         for (const [aid, data] of Object.entries(currentSave().assets)) conn.send({ t: 'asset', id: aid, data } satisfies Msg)
         apply({ type: 'join', playerId: id, name: String(msg.name), role: msg.role }, session.me)
         conn.send({ t: 'state', state: viewFor(session.state!, id) } satisfies Msg) // même si rien n'a changé
       } else if (msg?.t === 'action' && pid) apply(msg.action, pid)
-      else if (msg?.t === 'asset' && pid && session.state!.players[pid]?.role === 'mj' && isImage(msg.id, msg.data)) shareAsset(msg.id, msg.data, conn)
+      else if (msg?.t === 'asset' && pid && isAssetId(msg.id)) {
+        const player = session.state!.players[pid]
+        // images : MJ seulement ; figurine : tout joueur de la partie, sans écraser un asset existant
+        // shortcut: pas de quota, un joueur peut envoyer autant de figurines de 5 Mo qu'il veut ; limiter par joueur si abus.
+        if ((player?.role === 'mj' && isImage(msg.data)) || (player && isModel(msg.data) && !(msg.id in session.assets))) shareAsset(msg.id, msg.data, conn)
+      }
     })
     conn.on('close', () => {
       const pid = conns.get(conn)
@@ -140,7 +145,7 @@ export function joinGame(code: string, name: string, role: Role) {
       const msg = raw as Msg
       if (peer !== p) return
       if (msg.t === 'state') set({ status: 'online', state: msg.state })
-      else if (msg.t === 'asset' && isImage(msg.id, msg.data)) set({ assets: { ...session.assets, [msg.id]: msg.data } })
+      else if (msg.t === 'asset' && isAssetId(msg.id) && (isImage(msg.data) || isModel(msg.data))) set({ assets: { ...session.assets, [msg.id]: msg.data } })
       else if (msg.t === 'error') { leaveGame(); set({ status: 'error', error: msg.text }) }
     })
     conn.on('close', lost)
@@ -166,7 +171,26 @@ export function dispatch(action: Action) {
 
 /** Enregistre une image de carte et la partage ; renvoie son identifiant. */
 export function addAsset(data: string): string {
-  if (!isImage('x', data)) throw new Error('Image trop lourde ou invalide')
+  if (!isImage(data)) throw new Error('Image trop lourde ou invalide')
+  return sendAsset(data)
+}
+
+/** Lit une figurine .glb (5 Mo max) et la partage ; renvoie son identifiant d'asset. */
+export async function addModel(file: File): Promise<string> {
+  if (file.size > MAX_MODEL_BYTES) throw new Error('Figurine trop lourde (5 Mo max)')
+  const raw = await new Promise<string>((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result))
+    r.onerror = () => reject(r.error)
+    r.readAsDataURL(file)
+  })
+  // le navigateur annonce souvent application/octet-stream : on impose le type glTF binaire
+  const data = GLB_PREFIX + raw.slice(raw.indexOf(',') + 1)
+  if (!isModel(data)) throw new Error('Fichier .glb invalide')
+  return sendAsset(data)
+}
+
+function sendAsset(data: string): string {
   const id = uid()
   if (session.isHost) shareAsset(id, data)
   else { set({ assets: { ...session.assets, [id]: data } }); hostConn?.send({ t: 'asset', id, data } satisfies Msg) }

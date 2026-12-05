@@ -1,4 +1,5 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { addModel } from '../net/session'
 
 export const Win = ({ title, right, children, className = '' }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string }) => (
   <section className={`sys ${className}`}>
@@ -48,4 +49,27 @@ export function download(name: string, data: unknown) {
   a.download = name
   a.click()
   URL.revokeObjectURL(a.href)
+}
+
+/** Import / retrait d'une figurine 3D .glb ; `onChange` reçoit l'id d'asset ou null. */
+export function ModelField({ label, model, onChange }: { label: string; model?: string; onChange: (model: string | null) => void }) {
+  const [error, setError] = useState('')
+  return (
+    <div>
+      <div className="flex gap-1.5 items-center">
+        <label className="btn flex-1">
+          {model ? 'Remplacer la figurine' : label}
+          <input type="file" accept=".glb,model/gltf-binary" className="sr-only" onChange={async e => {
+            const file = e.target.files?.[0]
+            e.target.value = ''
+            if (!file) return
+            try { onChange(await addModel(file)); setError('') } catch (err) { setError((err as Error).message || 'Figurine illisible') }
+          }} />
+        </label>
+        {model && <Btn danger onClick={() => onChange(null)}>Retirer la figurine</Btn>}
+      </div>
+      {model && <p className="text-xs text-emerald-400 mt-0.5">Figurine chargée (visible en vue 3D seulement).</p>}
+      {error && <p role="alert" className="text-hp text-sm mt-1">{error}</p>}
+    </div>
+  )
 }

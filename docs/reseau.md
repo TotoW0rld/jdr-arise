@@ -1,6 +1,6 @@
 # Réseau et sauvegarde
 
-Code : `src/net/session.ts`, `src/net/storage.ts`.
+Code : `src/net/session.ts`, `src/net/storage.ts`, `src/net/assets.ts` (validation des assets, testée par `src/net/assets.test.ts`).
 
 ## Connexion par code
 
@@ -18,7 +18,7 @@ Code : `src/net/session.ts`, `src/net/storage.ts`.
 | `hello {name, role}` | joueur → hôte | Première demande |
 | `action {action}` | joueur → hôte | Une `Action` (voir `moteur.md`) |
 | `state {state}` | hôte → joueur | Vue filtrée `viewFor` |
-| `asset {id, data}` | deux sens | Image de carte (data URL) ; seul un MJ peut en envoyer |
+| `asset {id, data}` | deux sens | Image de carte ou figurine `.glb` (data URL), voir « Assets » |
 | `error {text}` | hôte → joueur | Refus (pseudo vide ou pseudo de l'hôte) |
 
 ## État de session (`useSession()`)
@@ -27,15 +27,25 @@ Code : `src/net/session.ts`, `src/net/storage.ts`.
 
 ## API pour l'UI
 
-`dispatch(action)`, `addAsset(dataUrl) → id` (image ≤ 8 M caractères), `currentSave()`, `hostGame`, `joinGame`, `leaveGame`, `newCode`.
+`dispatch(action)`, `addAsset(dataUrl) → id` (image ≤ 8 M caractères), `addModel(file) → Promise<id>` (figurine `.glb`, erreurs « Figurine trop lourde (5 Mo max) » / « Fichier .glb invalide »), `MAX_MODEL_BYTES`, `currentSave()`, `hostGame`, `joinGame`, `leaveGame`, `newCode`.
+
+## Assets (images et figurines)
+
+Stockés dans `session.assets` (id → data URL), hors état : l'état ne garde que l'id (`maps[*].imageId`, `players[*].model`, `tokens[*].monster.model`). Validation dans `src/net/assets.ts` :
+
+- `isImage` : `data:image/…`, ≤ `MAX_ASSET` (8 M caractères).
+- `isModel` : `data:model/gltf-binary;base64,` dont le base64 commence par `Z2xURg` (octets « glTF »), taille binaire (longueur base64 × 3/4 − remplissage) ≤ `MAX_MODEL_BYTES` (5 Mio ≈ 7 M caractères, sous `MAX_ASSET`).
+- `isAssetId` : chaîne de 1 à 40 caractères.
+
+Qui peut envoyer quoi (vérifié par l'hôte à la réception d'un `asset`) : image = MJ seulement ; figurine = tout joueur présent dans `state.players`, et seulement sous un id encore inconnu (pas d'écrasement). Un joueur ne garde que les assets valides (image ou figurine) reçus de l'hôte. `addModel` force le préfixe glTF binaire (le navigateur donne souvent `application/octet-stream`), vérifie les octets magiques puis partage comme `addAsset`.
 
 ## Sauvegarde
 
 - Hôte : sauvegarde automatique 800 ms après chaque changement dans IndexedDB (base `jdr-arise`, magasin `saves`, clé = code).
-- `Save = { state, assets, savedAt }` (assets = images utilisées par les cartes).
+- `Save = { state, assets, savedAt }` : `currentSave()` garde les assets référencés par les cartes, les joueurs (`model`) et les monstres des tokens (`monster.model`). Les nouveaux arrivants reçoivent ces mêmes assets. Format inchangé : les anciennes sauvegardes (sans figurines) restent valides, `parseSave` accepte tout dictionnaire d'assets.
 - `listSaves`, `deleteSave`, `saveGame`, `parseSave(text)` (valide un fichier `.json` importé).
 - Export : onglet MJ « Session » (hôte uniquement). Import / reprise : accueil.
 
 ## Sécurité
 
-L'hôte valide tout (`reduce` dans un try/catch, permissions, bornes). Les images reçues sont vérifiées (`isImage`). Voir `limites.md` pour l'identité par pseudo.
+L'hôte valide tout (`reduce` dans un try/catch, permissions, bornes). Les assets reçus sont vérifiés (`isImage` / `isModel`, voir « Assets »). Voir `limites.md` pour l'identité par pseudo.

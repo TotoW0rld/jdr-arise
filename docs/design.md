@@ -25,6 +25,8 @@ Esprit « fenêtres Système » (SAO / Solo Leveling) **sobre** : panneaux sombr
 
 Tour actif (initiative, carte) : `#ffd166` (`TURN_COLOR` dans `src/ui/map.ts`). Monstres : `#e5484d` (`MONSTER_COLOR`).
 
+Décor de carte (mêmes teintes en 2D `Map2D.tsx` `PROP_ICON` et en 3D `Decor3D.tsx`) : feuillage `#2f6b3a` / `#3d8a4a`, tronc `#5a3d26`, rocher `#7a7f87`, pierre de muret `#8a8478`, bois de caisse `#8b5a2b`, mur `#5c6270`, colonne `#b9b4a8`, eau `#3f9bd6` (45 % en 2D, 50 % en 3D), bout de bûche `#a07850`, buisson rouge `#b8433a` (sur feuillage `#2f6b3a`). Liseré de couvert en 2D : or (`gold`) à 75 %, pointillé = partiel, plein = total. Sol neutre du mode scène 3D : `#1a1f29`.
+
 ### Teinte de classe
 
 `--accent` est posé sur la racine de `Game.tsx` à partir de `CLASSES[classId].accent` (extrait de la fiche) : Assassin `#ff6b35`, Guerrier `#e8a020`, Healer `#00e896`, Magicien `#00d4ff`, Ranger `#7fff6b`. `--color-accent` est déclaré dans `@theme inline` pour que `text-accent`, `border-accent`… suivent cette variable.
@@ -41,7 +43,7 @@ Tour actif (initiative, carte) : `#ffd166` (`TURN_COLOR` dans `src/ui/map.ts`). 
 
 ## Composants de base (`kit.tsx`)
 
-`Win {title?, right?}` fenêtre · `Btn {on?, danger?}` bouton · `Bar {value, max, color, label?, slim?}` jauge (rôle `meter`) · `Modal {title, onClose?, wide?}` · `readFile(file, 'text'|'dataURL')` · `download(nom, data)`.
+`Win {title?, right?}` fenêtre · `Btn {on?, danger?}` bouton · `Bar {value, max, color, label?, slim?}` jauge (rôle `meter`) · `Modal {title, onClose?, wide?}` · `readFile(file, 'text'|'dataURL')` · `download(nom, data)` · `ModelField {label, model?, onChange}` import/retrait d'une figurine `.glb` (`addModel`, 5 Mo max ; erreur en `role="alert"`), utilisé par le panneau MJ et la fiche.
 
 ## Conventions
 

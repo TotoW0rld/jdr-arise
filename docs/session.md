@@ -4,6 +4,13 @@
 
 Format : date — ce qui a été fait — ce qui reste / prochaine étape.
 
+## 2026-12-05 — détection auto du décor, mode scène, décor de couvert, carte d'exemple, figurines .glb (terminal 2)
+- Fait (détection) : bouton MJ « Détecter le décor automatiquement » (onglet Carte) → `autoDecor.ts` classe chaque case par couleur HSV (seuils dans `THRESHOLDS`) + lissage, 1 arbre par bloc 2×2 de canopée ; appliqué par `setProps` (MJ), « Annuler la détection » remet l'ancien décor. Nouveaux types `eau` (sans couvert, dalle bleue en 3D), `tronc`, `buisson`. Testé dans Chrome sur « Timber Brook » 44×32 : 320 éléments (116 troncs, 74 eau, 65 rochers, 52 buissons, 13 arbres) ; ruisseau, berges, buissons, tas de bois bien vus ; canopée sous-détectée, troncs trop denses, quelques planches de pont prises pour du décor, souches ratées. Pas commité.
+- Fait ensuite : grille lue dans le nom du fichier (`gridFromName`, « 44x32 ») ; canopée élargie, 1 arbre `size: 3` par bloc 3×3 (`MapProp.size` 2–4) ; 1 tronc par bloc 2×2. Timber Brook : 75 eau, 61 rochers, 52 buissons, 18 troncs, 9 grands arbres. Reste : troncs petits face aux tas dessinés ; grand arbre visible/gommé seulement par sa case d'ancrage ; `parseSave` ne nettoie pas le décor (fichier modifié à la main).
+- Fait : `MapDef.mode` grille/scène (en 3D, scène = toile de fond verticale + sol neutre, caméra bornée) ; décor `MapDef.props` (arbre, rocher, muret, caisses = couvert partiel ; mur, colonne = total), posé avec le pinceau MJ `paintProps` ; modèles 3D générés en code (`Decor3D.tsx`) qui s'estompent devant un pion ; icône et liseré en 2D ; décor caché hors vision pour les joueurs. Carte d'exemple procédurale 24×16 (`sampleMap.ts`, bouton MJ). Figurines `.glb` (≤ 5 Mo, `addModel`, `setModel`) pour son perso (fiche › Profil) et par monstre (MJ), envoyées comme les images, cylindre en secours.
+- Commité.
+- À tester dans Chrome : vue joueur (décor sous le brouillard), pinceau décor 2D + Maj, gomme, mode scène avec une vraie illustration du Drive, figurine côté joueur reçue par les autres. La carte d'exemple n'est pas activée automatiquement : la choisir dans la liste. Couvert visuel seulement (ni vision ni combat).
+
 ## 2026-12-05 — reconnexion, fiches MJ, spécialisation autorisée
 - Fait : reconnexion avec le même pseudo (l'ancienne connexion est remplacée) ; toasts masqués pendant la popup de niveau ; MJ → Session → « Fiche » ouvre la fiche de chaque joueur (lecture seule, compétences verrouillées visibles) ; spécialisation au niveau 20 soumise à l'autorisation du MJ (`allowSubclass`), annoncée dans la popup. Tout testé dans Chrome : OK.
 - Commité.
@@ -23,6 +30,3 @@ Format : date — ce qui a été fait — ce qui reste / prochaine étape.
 - Fait : création des agents par thème (`.claude/agents/` : moteur, reseau, interface, carte, donnees, testeur) et section « Organisation » dans `CLAUDE.md`. Création de ce journal.
 - Commité : agents, CLAUDE.md, journal.
 - Décision : priorité au fonctionnement de base du jeu ; classes spéciales (Dompteur : capture d20 par taille, maîtrise = réussites − échecs + 1d4, cf. doc Drive « Plan Base ») reportées. Bestiaire en attente du fichier d'un ami.
-
-## Avant (commit 1a0340f)
-- Jeu complet, lanceur Windows, publication GitHub Pages.

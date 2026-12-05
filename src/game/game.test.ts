@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { initialState, reduce, viewFor, type Action } from './reducer'
+import { fitSize, initialState, reduce, viewFor, type Action } from './reducer'
 import { gainXp, importCharacter, maxHp, maxMp, newCharacter, rollDice, unlockedSkills } from './rules'
 import { CLASSES, type GameState } from './types'
 import { isVisible } from './vision'
@@ -160,4 +160,97 @@ test('spécialisation : niveau 20 + autorisation du MJ', () => {
   s = run(s, 'host', { type: 'allowSubclass', playerId: 'p2', allowed: true })
   s = run(s, 'p2', { type: 'chooseSubclass', id })
   expect(s.players.p2.character!.subclass).toBe(id)
+})
+
+test('décor : paintProps pose, remplace, retire ; MJ seulement ; hors grille ignoré', () => {
+  let s = setup()
+  const cols = s.maps[0].cols, n = cols * s.maps[0].rows
+  s = run(s, 'host', { type: 'paintProps', cells: [0, 1, n, -1, 1.5], kind: 'arbre' })
+  expect(s.maps[0].props).toEqual([{ x: 0, y: 0, kind: 'arbre' }, { x: 1, y: 0, kind: 'arbre' }])
+  s = run(s, 'host', { type: 'paintProps', cells: [cols + 2, 1], kind: 'mur' })
+  expect(s.maps[0].props).toContainEqual({ x: 1, y: 0, kind: 'mur' })
+  expect(s.maps[0].props).toContainEqual({ x: 2, y: 1, kind: 'mur' })
+  expect(s.maps[0].props).toHaveLength(3)
+  s = run(s, 'host', { type: 'paintProps', cells: [0, 1], kind: null })
+  expect(s.maps[0].props).toEqual([{ x: 2, y: 1, kind: 'mur' }])
+  expect(reduce(s, { type: 'paintProps', cells: [5], kind: 'rocher' }, 'p1')).toBe(s)
+  expect(run(s, 'host', { type: 'paintProps', cells: [5], kind: 'toString' as never }).maps[0].props).toHaveLength(1)
+})
+
+test('cartes : addMap filtre le décor invalide, mode scène, rétrécir retire le décor hors grille', () => {
+  let s = setup()
+  s = run(s, 'host', { type: 'addMap', name: 'Forêt', imageId: null, cols: 10, rows: 8, mode: 'scene', props: [
+    { x: 1, y: 1, kind: 'arbre' }, { x: 1, y: 1, kind: 'rocher' }, { x: 10, y: 0, kind: 'arbre' }, { x: 2, y: 2, kind: 'dragon' as never },
+    { x: 0.5, y: 0, kind: 'mur' }, null as never, { x: 9, y: 7, kind: 'colonne' },
+  ] })
+  const m = s.maps[1]
+  expect(s.activeMapId).toBe(s.maps[0].id) // addMap n'active pas la carte
+  expect(m.mode).toBe('scene')
+  expect(m.props).toEqual([{ x: 1, y: 1, kind: 'rocher' }, { x: 9, y: 7, kind: 'colonne' }])
+  s = run(s, 'host', { type: 'updateMap', id: m.id, patch: { cols: 5, mode: 'oups' as never } })
+  expect(s.maps[1].props).toEqual([{ x: 1, y: 1, kind: 'rocher' }])
+  expect(s.maps[1].mode).toBe('scene')
+  s = run(s, 'host', { type: 'updateMap', id: m.id, patch: { mode: 'grille' } })
+  expect(s.maps[1].mode).toBe('grille')
+})
+
+test('décor : eau, tronc, buisson acceptés par paintProps et addMap', () => {
+  let s = setup()
+  s = run(s, 'host', { type: 'paintProps', cells: [0, 1, 2], kind: 'eau' })
+  s = run(s, 'host', { type: 'paintProps', cells: [1], kind: 'tronc' })
+  s = run(s, 'host', { type: 'paintProps', cells: [2], kind: 'buisson' })
+  expect(s.maps[0].props).toEqual([{ x: 0, y: 0, kind: 'eau' }, { x: 1, y: 0, kind: 'tronc' }, { x: 2, y: 0, kind: 'buisson' }])
+  s = run(s, 'host', { type: 'paintProps', cells: [0], kind: null }) // l'eau se gomme comme le reste
+  expect(s.maps[0].props).toHaveLength(2)
+  s = run(s, 'host', { type: 'addMap', name: 'Marais', imageId: null, cols: 6, rows: 6, props: [
+    { x: 0, y: 0, kind: 'eau' }, { x: 1, y: 0, kind: 'tronc' }, { x: 2, y: 0, kind: 'buisson' },
+  ] })
+  expect(s.maps[1].props).toHaveLength(3)
+})
+
+test('décor : setProps remplace le décor de la carte active, filtre, MJ seulement', () => {
+  let s = setup()
+  s = run(s, 'host', { type: 'addMap', name: 'Autre', imageId: null, cols: 6, rows: 6, props: [{ x: 0, y: 0, kind: 'mur' }] })
+  s = run(s, 'host', { type: 'paintProps', cells: [0, 1], kind: 'arbre' })
+  const cols = s.maps[0].cols
+  s = run(s, 'host', { type: 'setProps', props: [
+    { x: 3, y: 2, kind: 'eau' }, { x: cols, y: 0, kind: 'eau' }, { x: 1, y: 1, kind: 'dragon' as never }, null as never,
+  ] })
+  expect(s.maps[0].props).toEqual([{ x: 3, y: 2, kind: 'eau' }])
+  expect(s.maps[1].props).toEqual([{ x: 0, y: 0, kind: 'mur' }]) // carte non active intacte
+  expect(reduce(s, { type: 'setProps', props: [] }, 'p1')).toBe(s)
+  expect(run(s, 'host', { type: 'setProps', props: [] }).maps[0].props).toEqual([])
+  // taille : 2–4 gardée, le reste ignoré (absent = 1)
+  const sized = run(s, 'host', { type: 'setProps', props: [
+    { x: 1, y: 1, kind: 'arbre', size: 3 }, { x: 2, y: 1, kind: 'arbre', size: 9 }, { x: 3, y: 1, kind: 'arbre', size: 1.5 as never },
+  ] }).maps[0].props
+  expect(sized).toEqual([{ x: 1, y: 1, kind: 'arbre', size: 3 }, { x: 2, y: 1, kind: 'arbre' }, { x: 3, y: 1, kind: 'arbre' }])
+  // taille près du bord : réduite pour que le bloc tienne dans la grille (24 × 16)
+  expect(fitSize(0, 5, 3, 24, 16)).toBe(1)
+  expect(fitSize(1, 1, 3, 24, 16)).toBe(3)
+  expect(fitSize(23, 5, 4, 24, 16)).toBe(1)
+  expect(fitSize(22, 14, 4, 24, 16)).toBe(3)
+  const edge = run(s, 'host', { type: 'setProps', props: [{ x: 0, y: 5, kind: 'arbre', size: 3 }, { x: 22, y: 14, kind: 'arbre', size: 4 }] }).maps[0].props
+  expect(edge).toEqual([{ x: 0, y: 5, kind: 'arbre' }, { x: 22, y: 14, kind: 'arbre', size: 3 }])
+  // une carte pleine 44 × 32 (1408 cases) tient sous la limite de 2000
+  s = run(s, 'host', { type: 'updateMap', id: s.maps[0].id, patch: { cols: 44, rows: 32 } })
+  const full = Array.from({ length: 44 * 32 }, (_, i) => ({ x: i % 44, y: Math.floor(i / 44), kind: 'eau' as const }))
+  expect(run(s, 'host', { type: 'setProps', props: full }).maps[0].props).toHaveLength(1408)
+})
+
+test('figurines : setModel joueur sur lui-même, MJ sur un monstre ; addMonster.model validé', () => {
+  let s = setup()
+  s = run(s, 'host', { type: 'addMonster', monster: { name: 'Gob', hp: 5, init: 0, xp: 0, atk: '1d4', model: 'x'.repeat(41) }, x: 2, y: 2 })
+  const gob = s.tokens.find(t => t.monster)!
+  expect(gob.monster!.model).toBeUndefined()
+  s = run(s, 'p1', { type: 'setModel', tokenId: gob.id, model: 'glb1' }) // vise un monstre : ne touche que lui-même
+  expect(s.players.p1.model).toBe('glb1')
+  expect(s.tokens.find(t => t.monster)!.monster!.model).toBeUndefined()
+  s = run(s, 'host', { type: 'setModel', tokenId: gob.id, model: 'glb2' })
+  expect(s.tokens.find(t => t.monster)!.monster!.model).toBe('glb2')
+  const p1Token = s.tokens.find(t => t.playerId === 'p1')!
+  s = run(s, 'host', { type: 'setModel', tokenId: p1Token.id, model: null })
+  expect(s.players.p1.model).toBeUndefined()
+  expect(reduce(s, { type: 'setModel', model: 42 as never }, 'p1')).toEqual(s)
+  expect(run(s, 'host', { type: 'addMonster', monster: { name: 'Orc', hp: 5, init: 0, xp: 0, atk: '1d4', model: 'glb3' }, x: 3, y: 3 }).tokens.at(-1)!.monster!.model).toBe('glb3')
 })

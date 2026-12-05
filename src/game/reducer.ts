@@ -3,8 +3,8 @@ import {
   actionBar, defense, endTurnTick, fullRest, gainXp, importCharacter, maxHp, maxMp, power, rollDice, sanitizeItem, skillEffect, uid,
 } from './rules'
 import {
-  ATTRS, CLASSES, TORCH_RADIUS, VISION, type Attr, type Character, type GameState, type Item, type LogEntry, type MapDef,
-  type Role, type Slot, type Step, type Token, type Vision,
+  ATTRS, CLASSES, PROPS, TORCH_RADIUS, VISION, type Attr, type Character, type GameState, type Item, type LogEntry, type MapDef,
+  type MapMode, type MapProp, type PropKind, type Role, type Slot, type Step, type Token, type Vision,
 } from './types'
 import { newRevealed } from './vision'
 
@@ -27,9 +27,10 @@ export type Action =
   | { type: 'moveToken'; tokenId: string; x: number; y: number }
   | { type: 'setLight'; tokenId: string; on: boolean }
   | { type: 'endTurn' }
+  | { type: 'setModel'; tokenId?: string; model: string | null } // joueur : sa figurine ; MJ : celle du token visé
   // MJ
   | { type: 'setRole'; playerId: string; role: Role }
-  | { type: 'addMonster'; monster: { name: string; hp: number; init: number; xp: number; atk: string }; x: number; y: number }
+  | { type: 'addMonster'; monster: { name: string; hp: number; init: number; xp: number; atk: string; model?: string }; x: number; y: number }
   | { type: 'removeToken'; tokenId: string }
   | { type: 'applyHp'; tokenId: string; delta: number }
   | { type: 'monsterAttack'; tokenId: string; targetId: string }
@@ -39,12 +40,14 @@ export type Action =
   | { type: 'allowSubclass'; playerId: string; allowed: boolean }
   | { type: 'giveItem'; playerId: string; item: unknown; equip?: boolean }
   | { type: 'rest' }
-  | { type: 'addMap'; name: string; imageId: string | null; cols: number; rows: number }
-  | { type: 'updateMap'; id: string; patch: { name?: string; cols?: number; rows?: number; vision?: Vision; fog?: boolean } }
+  | { type: 'addMap'; name: string; imageId: string | null; cols: number; rows: number; mode?: MapMode; props?: MapProp[] }
+  | { type: 'updateMap'; id: string; patch: { name?: string; cols?: number; rows?: number; vision?: Vision; fog?: boolean; mode?: MapMode } }
   | { type: 'setActiveMap'; id: string }
   | { type: 'removeMap'; id: string }
   | { type: 'fogPaint'; cells: number[]; reveal: boolean }
   | { type: 'fogAll'; reveal: boolean }
+  | { type: 'paintProps'; cells: number[]; kind: PropKind | null } // null = retire
+  | { type: 'setProps'; props: MapProp[] } // remplace tout le décor de la carte active
   | { type: 'toggleLight'; x: number; y: number }
   | { type: 'setQuest'; text: string }
   | { type: 'message'; to?: string; text: string }
@@ -52,11 +55,29 @@ export type Action =
 
 const MJ_ONLY = new Set<Action['type']>([
   'addMonster', 'removeToken', 'applyHp', 'monsterAttack', 'startCombat', 'endCombat', 'giveXp', 'allowSubclass', 'giveItem', 'rest',
-  'addMap', 'updateMap', 'setActiveMap', 'removeMap', 'fogPaint', 'fogAll', 'toggleLight', 'setQuest', 'message', 'setScenario',
+  'addMap', 'updateMap', 'setActiveMap', 'removeMap', 'fogPaint', 'fogAll', 'paintProps', 'setProps', 'toggleLight', 'setQuest', 'message', 'setScenario',
 ])
 
 const num = (v: unknown, min: number, max: number) => Math.min(max, Math.max(min, Math.floor(Number(v)) || 0))
 const txt = (v: unknown, max: number) => String(v ?? '').slice(0, max)
+/** Id d'asset (figurine) : chaîne courte non vide, sinon undefined. L'existence de l'asset n'est pas vérifiée (hors état). */
+const modelId = (v: unknown) => typeof v === 'string' && v && v.length <= 40 ? v : undefined
+const isMode = (v: unknown): v is MapMode => v === 'grille' || v === 'scene'
+
+/** Plus grande taille (≤ `size`) d'un élément centré sur sa case (x, y) dont le bloc tient dans la grille ; 1 au bord. */
+export const fitSize = (x: number, y: number, size: number, cols: number, rows: number) =>
+  Math.max(1, Math.min(Math.floor(size) || 1, 2 * x + 1, 2 * (cols - x) - 1, 2 * y + 1, 2 * (rows - y) - 1))
+
+/** Décor reçu du réseau : kind connu, case dans la grille, un seul par case (le dernier gagne), 2000 max. */
+function cleanProps(list: unknown, cols: number, rows: number): MapProp[] {
+  const byCell = new Map<number, MapProp>()
+  if (Array.isArray(list)) for (const p of list.slice(0, 6400)) {
+    const { x, y, kind, size } = p ?? {}
+    if (Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < cols && y < rows && typeof kind === 'string' && Object.hasOwn(PROPS, kind))
+      byCell.set(y * cols + x, { x, y, kind: kind as PropKind, ...(Number.isInteger(size) && size >= 2 && size <= 4 && fitSize(x, y, size, cols, rows) >= 2 ? { size: fitSize(x, y, size, cols, rows) } : {}) })
+  }
+  return [...byCell.values()].slice(0, 2000)
+}
 
 function newMap(name: string, imageId: string | null, cols: number, rows: number): MapDef {
   cols = num(cols, 4, 80); rows = num(rows, 4, 80)
@@ -186,6 +207,18 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
     case 'leave':
       if (s.players[action.playerId]) { s.players[action.playerId].connected = false; log('system', `${s.players[action.playerId].name} s'est déconnecté`) }
       break
+    case 'setModel': {
+      const model = modelId(action.model)
+      if (action.model !== null && !model) break
+      // un joueur ne change que sa propre figurine : tokenId ignoré
+      const t = isMj && action.tokenId ? s.tokens.find(t => t.id === action.tokenId) : undefined
+      if (isMj && action.tokenId && !t) break
+      const target: { model?: string } | undefined = t ? t.monster ?? s.players[t.playerId!] : actor
+      if (!target) break
+      if (model) target.model = model
+      else delete target.model
+      break
+    }
     case 'setRole':
       if (s.players[action.playerId] && (action.role === 'mj' || action.role === 'joueur')) {
         s.players[action.playerId].role = action.role
@@ -319,7 +352,8 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       const hp = num(m.hp, 1, 99999)
       s.tokens.push({
         id: uid(), mapId: map.id, x: num(action.x, 0, map.cols - 1), y: num(action.y, 0, map.rows - 1), light: 0,
-        monster: { name: txt(m.name, 30).trim() || 'Monstre', hp, maxHp: hp, init: num(m.init, -20, 50), xp: num(m.xp, 0, 1e6), atk: rollDice(String(m.atk)) ? txt(m.atk, 20) : '1d6' },
+        monster: { name: txt(m.name, 30).trim() || 'Monstre', hp, maxHp: hp, init: num(m.init, -20, 50), xp: num(m.xp, 0, 1e6), atk: rollDice(String(m.atk)) ? txt(m.atk, 20) : '1d6',
+          ...(modelId(m.model) && { model: modelId(m.model) }) },
       })
       break
     }
@@ -398,7 +432,10 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       break
 
     case 'addMap': {
+      // n'active pas la carte : le MJ passe ensuite par setActiveMap
       const m = newMap(action.name, action.imageId ? txt(action.imageId, 40) : null, action.cols, action.rows)
+      if (isMode(action.mode)) m.mode = action.mode
+      if (action.props !== undefined) m.props = cleanProps(action.props, m.cols, m.rows)
       s.maps.push(m)
       break
     }
@@ -409,10 +446,12 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       if (p.name !== undefined) m.name = txt(p.name, 40) || m.name
       if (p.vision && p.vision in VISION) m.vision = p.vision
       if (typeof p.fog === 'boolean') m.fog = p.fog
+      if (isMode(p.mode)) m.mode = p.mode
       if (p.cols !== undefined || p.rows !== undefined) {
         m.cols = num(p.cols ?? m.cols, 4, 80); m.rows = num(p.rows ?? m.rows, 4, 80)
         m.revealed = newRevealed(m.cols, m.rows, false)
         m.lights = m.lights.filter(l => l.x < m.cols && l.y < m.rows)
+        if (m.props) m.props = m.props.filter(d => d.x < m.cols && d.y < m.rows)
         for (const t of s.tokens) if (t.mapId === m.id) { t.x = Math.min(t.x, m.cols - 1); t.y = Math.min(t.y, m.rows - 1) }
       }
       break
@@ -439,6 +478,20 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
     }
     case 'fogAll':
       map.revealed = newRevealed(map.cols, map.rows, !!action.reveal)
+      break
+    case 'paintProps': {
+      if (!Array.isArray(action.cells) || (action.kind !== null && !Object.hasOwn(PROPS, String(action.kind)))) break
+      const n = map.cols * map.rows
+      const byCell = new Map((map.props ?? []).map(d => [d.y * map.cols + d.x, d]))
+      for (const i of action.cells.slice(0, 6400)) if (Number.isInteger(i) && i >= 0 && i < n) {
+        if (action.kind) byCell.set(i, { x: i % map.cols, y: Math.floor(i / map.cols), kind: action.kind })
+        else byCell.delete(i)
+      }
+      map.props = [...byCell.values()]
+      break
+    }
+    case 'setProps':
+      map.props = cleanProps(action.props, map.cols, map.rows)
       break
     case 'toggleLight': {
       const x = num(action.x, 0, map.cols - 1), y = num(action.y, 0, map.rows - 1)

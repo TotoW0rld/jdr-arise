@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { activeMap, tokenHp, tokenName } from '../game/reducer'
 import { uid } from '../game/rules'
-import { SLOTS, VISION, type GameState, type Player, type Slot, type Vision } from '../game/types'
-import { addAsset, currentSave, dispatch } from '../net/session'
-import { Btn, Win, download, readFile } from './kit'
+import { PROPS, SLOTS, VISION, type GameState, type MapMode, type MapProp, type Player, type PropKind, type Slot, type Vision } from '../game/types'
+import { addAsset, currentSave, dispatch, useSession } from '../net/session'
+import { detectFromImage, gridFromName } from './autoDecor'
+import { Btn, ModelField, Win, download, readFile } from './kit'
 import type { MonsterDraft, Tool } from './map'
+import { sampleMap } from './sampleMap'
 
 type Tab = 'combat' | 'carte' | 'tresors' | 'scenario' | 'session'
 const Field = ({ label, children, className = '' }: { label: string; children: React.ReactNode; className?: string }) => (
@@ -65,6 +67,8 @@ function Combat({ state, selected, tool, setTool }: { state: GameState; selected
               <Btn className="flex-1" on={sel.light > 0} onClick={() => dispatch({ type: 'setLight', tokenId: sel.id, on: !sel.light })}>🔥 Torche</Btn>
               {sel.monster && <Btn danger className="flex-1" onClick={() => dispatch({ type: 'removeToken', tokenId: sel.id })}>Retirer</Btn>}
             </div>
+            <ModelField label="Importer une figurine" model={sel.monster?.model ?? (sel.playerId ? state.players[sel.playerId]?.model : undefined)}
+              onChange={model => dispatch({ type: 'setModel', tokenId: sel.id, model })} />
             {sel.monster && (
               <div>
                 <div className="label">Attaquer ({sel.monster.atk}) →</div>
@@ -86,6 +90,7 @@ function Combat({ state, selected, tool, setTool }: { state: GameState; selected
           <Field label="XP"><input type="number" min={0} className="input" value={m.xp} onChange={e => set({ xp: +e.target.value })} /></Field>
           <Field label="Attaque"><input className="input" value={m.atk} onChange={e => set({ atk: e.target.value })} /></Field>
         </div>
+        <ModelField label="Figurine 3D (.glb, facultatif)" model={m.model} onChange={model => set({ model: model ?? undefined })} />
         <Btn className="w-full" on={tool.kind === 'monster'} onClick={() => setTool(tool.kind === 'monster' ? { kind: 'move' } : { kind: 'monster', monster: m })}>
           {tool.kind === 'monster' ? 'Cliquez une case de la carte… (annuler)' : 'Placer sur la carte'}
         </Btn>
@@ -97,7 +102,29 @@ function Combat({ state, selected, tool, setTool }: { state: GameState; selected
 function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool: (t: Tool) => void }) {
   const map = activeMap(state)
   const [error, setError] = useState('')
+  const { assets } = useSession()
+  const src = map.imageId ? assets[map.imageId] : undefined
+  const [busy, setBusy] = useState(false)
+  const [detectError, setDetectError] = useState('')
+  // décor d'avant la détection, pour « Annuler » ; oublié quand la carte active change
+  const [detected, setDetected] = useState<{ prev: MapProp[]; props: MapProp[] } | null>(null)
+  const [shownFor, setShownFor] = useState(map.id)
+  if (shownFor !== map.id) { setShownFor(map.id); setDetected(null); setDetectError('') }
+  const detect = async () => {
+    if (!src) return
+    setBusy(true)
+    try {
+      const props = await detectFromImage(src, map.cols, map.rows)
+      if (activeMap(currentSave().state).id !== map.id) return // carte changée pendant l'analyse
+      setDetected({ prev: map.props ?? [], props })
+      dispatch({ type: 'setProps', props })
+      setDetectError('')
+    } catch (err) { setDetectError((err as Error).message || 'Détection impossible') } finally { setBusy(false) }
+  }
   const fogTool = (reveal: boolean): Tool => (tool.kind === 'fog' && tool.reveal === reveal ? { kind: 'move' } : { kind: 'fog', reveal })
+  const propOn = (prop: PropKind | null) => tool.kind === 'prop' && tool.prop === prop
+  const propTool = (prop: PropKind | null): Tool => (propOn(prop) ? { kind: 'move' } : { kind: 'prop', prop })
+  const mode = map.mode ?? 'grille'
   return (
     <div className="space-y-3">
       <div>
@@ -119,13 +146,20 @@ function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool
               if (!file) return
               try {
                 const { data, ratio } = await loadMapImage(file)
-                dispatch({ type: 'addMap', name: file.name.replace(/\.[^.]+$/, ''), imageId: addAsset(data), cols: 24, rows: Math.round(24 * ratio) })
+                dispatch({ type: 'addMap', name: file.name.replace(/\.[^.]+$/, ''), imageId: addAsset(data), ...(gridFromName(file.name) ?? { cols: 24, rows: Math.round(24 * ratio) }) })
                 setError('')
               } catch (err) { setError((err as Error).message || 'Image illisible') }
             }} />
           </label>
           <Btn onClick={() => dispatch({ type: 'addMap', name: `Carte ${state.maps.length + 1}`, imageId: null, cols: 24, rows: 16 })}>Carte vide</Btn>
         </div>
+        <Btn className="w-full mt-1.5" onClick={() => {
+          try {
+            const { dataUrl, cols, rows, props } = sampleMap()
+            dispatch({ type: 'addMap', name: "Carte d'exemple", imageId: addAsset(dataUrl), cols, rows, props, mode: 'grille' })
+            setError('')
+          } catch (err) { setError((err as Error).message || 'Carte d\'exemple indisponible') }
+        }}>Charger la carte d'exemple</Btn>
         {error && <p role="alert" className="text-hp text-sm mt-1">{error}</p>}
       </div>
 
@@ -134,6 +168,35 @@ function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool
         <Field label="Grille : colonnes"><input type="number" min={4} max={80} className="input" defaultValue={map.cols} onBlur={e => +e.target.value !== map.cols && dispatch({ type: 'updateMap', id: map.id, patch: { cols: +e.target.value } })} /></Field>
         <Field label="Grille : lignes"><input type="number" min={4} max={80} className="input" defaultValue={map.rows} onBlur={e => +e.target.value !== map.rows && dispatch({ type: 'updateMap', id: map.id, patch: { rows: +e.target.value } })} /></Field>
         <p className="col-span-2 text-xs text-dim">Ajustez colonnes/lignes pour caler la grille sur l'image (cela réinitialise le brouillard).</p>
+      </div>
+
+      <div>
+        <div className="label mb-1">Type de carte</div>
+        <div className="grid grid-cols-2 gap-1">
+          {([['grille', 'Grille (combat)'], ['scene', 'Scène (lieu)']] as [MapMode, string][]).map(([v, label]) =>
+            <Btn key={v} className="text-xs" on={mode === v} onClick={() => dispatch({ type: 'updateMap', id: map.id, patch: { mode: v } })}>{label}</Btn>)}
+        </div>
+        <p className="text-xs text-dim mt-1">Scène : l'image sert de décor de fond, sans grille de combat.</p>
+      </div>
+
+      <div>
+        <div className="label mb-1">Décor (couvert)</div>
+        <div className="grid grid-cols-2 gap-1">
+          {(Object.keys(PROPS) as PropKind[]).map(k => (
+            <Btn key={k} className="text-xs" on={propOn(k)} onClick={() => setTool(propTool(k))}>{PROPS[k].label}{PROPS[k].cover !== 'aucun' && <span className="text-dim"> · {PROPS[k].cover}</span>}</Btn>
+          ))}
+          <Btn className="text-xs col-span-2" on={propOn(null)} onClick={() => setTool(propTool(null))}>Gomme</Btn>
+        </div>
+        <p className="text-xs text-dim mt-1">Glissez sur la carte pour peindre, Maj = 3×3. Couvert visuel seulement.</p>
+        {src && <>
+          <Btn className="w-full mt-1.5" disabled={busy} onClick={detect}>{busy ? 'Analyse…' : 'Détecter le décor automatiquement'}</Btn>
+          <p className="text-xs text-dim mt-1">Réglez d'abord colonnes/lignes pour caler la grille sur l'image. Remplace tout le décor de la carte.</p>
+        </>}
+        {detectError && <p role="alert" className="text-hp text-sm mt-1">{detectError}</p>}
+        {detected && <>
+          <p className="text-sm mt-1">{detected.props.length ? (Object.keys(PROPS) as PropKind[]).map(k => [detected.props.filter(p => p.kind === k).length, PROPS[k].label] as const).filter(([n]) => n).sort((a, b) => b[0] - a[0]).map(([n, l]) => `${n} ${l}`).join(' · ') : 'Aucun décor détecté'}</p>
+          <Btn className="w-full mt-1.5" onClick={() => { dispatch({ type: 'setProps', props: detected.prev }); setDetected(null) }}>Annuler la détection</Btn>
+        </>}
       </div>
 
       <div>
