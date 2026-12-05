@@ -1,15 +1,16 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { viewFor } from '../game/reducer'
-import { CLASSES, type GameState } from '../game/types'
+import { rank, unlockedSkills } from '../game/rules'
+import { CLASSES, type GameState, type Skill } from '../game/types'
 import { dispatch, leaveGame, type Session } from '../net/session'
 import { DiceTray } from './Dice3D'
 import { GmPanel } from './GmPanel'
 import { Hud } from './Hud'
-import { Btn, Win } from './kit'
+import { Btn, Modal, Win } from './kit'
 import type { Tool } from './map'
 import { Map2D } from './Map2D'
 import { Map3D } from './Map3D'
-import { CharacterPicker, Sheet, type SheetTab } from './Sheet'
+import { CharacterPicker, Sheet, SkillInfo, type SheetTab } from './Sheet'
 import { Dice, Initiative, Log, Toasts } from './Side'
 
 export function Game({ session }: { session: Session & { state: GameState } }) {
@@ -22,12 +23,26 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
   const [view, setView] = useState<'2d' | '3d'>('2d')
   const [gmTool, setTool] = useState<Tool>({ kind: 'move' })
   const [sheet, setSheet] = useState<SheetTab | null>(null)
+  const [viewing, setViewing] = useState<string | null>(null) // MJ : fiche d'un autre joueur
   const [picking, setPicking] = useState(false)
   const [copied, setCopied] = useState(false)
   const [side, setSide] = useState(true)
 
-  const tool: Tool = isMj ? gmTool : { kind: 'move' }
+  // montée de niveau du perso local : comparé au rendu précédent (pas au chargement / à la reconnexion, Game se remonte)
   const c = me.character
+  const snap = c && { key: c.classId + c.name, level: c.level, skills: unlockedSkills(c) }
+  const [seen, setSeen] = useState(snap)
+  const [levelUp, setLevelUp] = useState<{ from: number; level: number; skills: Skill[] } | null>(null)
+  if (snap?.key !== seen?.key || snap?.level !== seen?.level) {
+    setSeen(snap)
+    if (snap && seen && snap.key === seen.key && snap.level > seen.level) {
+      const fresh = snap.skills.filter(s => !seen.skills.includes(s))
+      // plusieurs montées avant fermeture : on cumule
+      setLevelUp(l => ({ from: l?.from ?? seen.level, level: snap.level, skills: [...(l?.skills ?? []), ...fresh] }))
+    }
+  }
+
+  const tool: Tool = isMj ? gmTool : { kind: 'move' }
   const players = Object.values(state.players)
   const MapView = view === '2d' ? Map2D : Map3D
 
@@ -78,7 +93,7 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
         )}
 
         <div className="flex-1 min-h-0 flex justify-between gap-2 pointer-events-none! *:pointer-events-auto">
-          {isMj ? <GmPanel state={state} isHost={session.isHost} selected={selected} tool={tool} setTool={setTool} /> : <span />}
+          {isMj ? <GmPanel state={state} isHost={session.isHost} selected={selected} tool={tool} setTool={setTool} viewSheet={id => id === me.id ? setSheet('profil') : setViewing(id)} /> : <span />}
           {side && (
             <div className="w-72 flex flex-col gap-2 min-h-0">
               <Log log={state.log} />
@@ -90,8 +105,10 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
         {c && <Hud me={me} state={state} selected={selected} openSheet={setSheet} />}
       </div>
 
-      <Toasts log={state.log} />
-      {c && sheet && <Sheet c={c} tab={sheet} setTab={setSheet} onClose={() => setSheet(null)} changeClass={() => { setSheet(null); setPicking(true) }} />}
+      <Toasts log={state.log} muted={!!levelUp} />
+      {levelUp && c && <LevelUp {...levelUp} subUnlock={Object.keys(CLASSES[c.classId].subclasses).length > 0 && levelUp.from < CLASSES[c.classId].subclassUnlockLevel && levelUp.level >= CLASSES[c.classId].subclassUnlockLevel} onClose={() => setLevelUp(null)} />}
+      {c && sheet && !viewing && <Sheet c={c} showLocked={isMj} tab={sheet} setTab={setSheet} onClose={() => setSheet(null)} changeClass={() => { setSheet(null); setPicking(true) }} />}
+      {viewing && state.players[viewing]?.character && <Sheet c={state.players[viewing].character!} playerId={viewing} showLocked tab={sheet ?? 'profil'} setTab={setSheet} onClose={() => { setViewing(null); setSheet(null) }} />}
       {/* un joueur sans fiche doit en choisir une ; le MJ peut s'en passer */}
       {(picking || (!c && !isMj)) && <CharacterPicker playerName={me.name} onClose={c || isMj ? () => setPicking(false) : undefined} />}
 
@@ -105,5 +122,33 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
         </div>
       )}
     </div>
+  )
+}
+
+/** Popup « Niveau supérieur ! » puis compétences débloquées. Échap ou bouton pour fermer. */
+function LevelUp({ from, level, skills, subUnlock, onClose }: { from: number; level: number; skills: Skill[]; subUnlock: boolean; onClose: () => void }) {
+  const [step, setStep] = useState(0)
+  const last = step > 0 || !skills.length
+  const next = last ? onClose : () => setStep(1)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [onClose])
+  const r = rank(level), changed = rank(from).letter !== r.letter
+  return (
+    <Modal title={step ? (skills.length > 1 ? 'Compétences débloquées' : 'Compétence débloquée') : 'Niveau supérieur !'} onClose={onClose}>
+      {step === 0 ? (
+        <div className="text-center space-y-2">
+          <div className="text-4xl font-bold text-accent font-mono">Niveau {level}</div>
+          {changed && <div className="font-bold" style={{ color: r.color }}>Rang {r.letter} — {r.title}</div>}
+          <p className="text-sm">+{(level - from) * 2} points d'évolution · PV et MP restaurés</p>
+          {subUnlock && <p className="text-sm text-gold">Tu peux désormais choisir ta spécialisation dans ta Fiche (onglet Profil), une fois que le MJ l'aura autorisée.</p>}
+        </div>
+      ) : (
+        <div className="space-y-2">{skills.map(s => <div key={s.id} className="border border-accent p-2 text-sm"><SkillInfo s={s} /></div>)}</div>
+      )}
+      <div className="flex justify-end mt-4"><Btn autoFocus key={step} onClick={next}>{last ? 'Fermer' : 'Voir les compétences'}</Btn></div>
+    </Modal>
   )
 }

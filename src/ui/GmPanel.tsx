@@ -249,7 +249,7 @@ function Scenario({ state, players }: { state: GameState; players: Player[] }) {
   )
 }
 
-function SessionTab({ state, players, isHost }: { state: GameState; players: Player[]; isHost: boolean }) {
+function SessionTab({ state, players, isHost, viewSheet }: { state: GameState; players: Player[]; isHost: boolean; viewSheet: (playerId: string) => void }) {
   return (
     <div className="space-y-3">
       <ul className="space-y-1">
@@ -257,6 +257,7 @@ function SessionTab({ state, players, isHost }: { state: GameState; players: Pla
           <li key={p.id} className="flex items-center gap-2 text-sm">
             <span className={`w-2 h-2 rounded-full ${p.connected ? 'bg-emerald-400' : 'bg-dim'}`} title={p.connected ? 'Connecté' : 'Hors ligne'} />
             <span className="flex-1 truncate">{p.name}{p.id === state.hostId && <span className="text-dim"> · hôte</span>}</span>
+            {p.character && <Btn className="py-0!" title={`Voir la fiche de ${p.character.name}`} onClick={() => viewSheet(p.id)}>Fiche</Btn>}
             <Btn className="py-0!" onClick={() => dispatch({ type: 'setRole', playerId: p.id, role: p.role === 'mj' ? 'joueur' : 'mj' })}>{p.role === 'mj' ? 'MJ → Joueur' : 'Nommer MJ'}</Btn>
           </li>
         ))}
@@ -268,7 +269,7 @@ function SessionTab({ state, players, isHost }: { state: GameState; players: Pla
   )
 }
 
-export function GmPanel({ state, isHost, selected, tool, setTool }: { state: GameState; isHost: boolean; selected: string | null; tool: Tool; setTool: (t: Tool) => void }) {
+export function GmPanel({ state, isHost, selected, tool, setTool, viewSheet }: { state: GameState; isHost: boolean; selected: string | null; tool: Tool; setTool: (t: Tool) => void; viewSheet: (playerId: string) => void }) {
   const [tab, setTab] = useState<Tab>('combat')
   const players = Object.values(state.players)
   const tabs: [Tab, string][] = [['combat', 'Combat'], ['carte', 'Carte'], ['tresors', 'Trésors'], ['scenario', 'Scénario'], ['session', 'Session']]
@@ -282,7 +283,7 @@ export function GmPanel({ state, isHost, selected, tool, setTool }: { state: Gam
         {tab === 'carte' && <Carte state={state} tool={tool} setTool={setTool} />}
         {tab === 'tresors' && <Tresors players={players} />}
         {tab === 'scenario' && <Scenario state={state} players={players} />}
-        {tab === 'session' && <SessionTab state={state} players={players} isHost={isHost} />}
+        {tab === 'session' && <SessionTab state={state} players={players} isHost={isHost} viewSheet={viewSheet} />}
       </div>
     </Win>
   )

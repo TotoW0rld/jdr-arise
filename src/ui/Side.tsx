@@ -85,17 +85,20 @@ export function Initiative({ state, select }: { state: GameState; select: (id: s
 }
 
 /** Notifications « Système » : les entrées de journal marquées toast, pendant quelques secondes. */
-export function Toasts({ log }: { log: LogEntry[] }) {
+/** `muted` (popup LevelUp ouverte) : les notifications système sont consommées sans s'afficher, et ne reviennent pas. */
+export function Toasts({ log, muted = false }: { log: LogEntry[]; muted?: boolean }) {
   const seen = useRef(log.at(-1)?.id ?? 0)
   const [toasts, setToasts] = useState<LogEntry[]>([])
   useEffect(() => {
-    const fresh = log.filter(l => l.id > seen.current && l.toast)
+    const fresh = log.filter(l => l.id > seen.current && l.toast && !(muted && l.kind !== 'mj'))
     seen.current = log.at(-1)?.id ?? seen.current
     if (!fresh.length) return
     setToasts(t => [...t, ...fresh].slice(-4))
     // pas de clearTimeout au nettoyage : chaque lot doit disparaître même si d'autres entrées arrivent entre-temps
     setTimeout(() => setToasts(t => t.filter(x => !fresh.includes(x))), 5000)
-  }, [log])
+  }, [log, muted])
+  // ouverture de la popup : retire aussi celles déjà affichées (sauf messages du MJ)
+  if (muted && toasts.some(t => t.kind !== 'mj')) setToasts(toasts.filter(t => t.kind === 'mj'))
   return (
     <div className="fixed top-32 left-1/2 -translate-x-1/2 z-50 space-y-2 w-[min(90vw,26rem)] pointer-events-none" role="status" aria-live="polite">
       {toasts.map(t => (

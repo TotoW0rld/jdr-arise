@@ -22,7 +22,7 @@ Code : `src/game/reducer.ts`. Tests : `src/game/game.test.ts`. Ne tourne **que c
 | `setCharacter {character}` | Choisit/importe une fiche (validée par `importCharacter`) |
 | `patchChar {name?, atk?}` | Renomme, change l'attaque de base |
 | `spendPoint {attr}` | Dépense un point d'évolution |
-| `chooseSubclass {id}` | Spécialisation (niveau requis, définitif) |
+| `chooseSubclass {id}` | Spécialisation (niveau requis + `subclassAllowed` du MJ, définitif) |
 | `toggleSlot {skillId}` | Équipe/retire un sort (Magicien) |
 | `useSkill {skillId \| null, targetId?}` | MP, cooldown, dégâts/soins auto sur la cible (soin : soi par défaut) |
 | `equip {itemId}` / `unequip {slot}` | Équipement |
@@ -42,6 +42,7 @@ Code : `src/game/reducer.ts`. Tests : `src/game/game.test.ts`. Ne tourne **que c
 | `monsterAttack {tokenId, targetId}` | Jet d'attaque du monstre, défense déduite |
 | `startCombat` / `endCombat {xp?}` | Initiative ; fin = XP de `combat.xpPool` (ou montant forcé) partagée à parts égales |
 | `giveXp {playerId, amount}` | XP hors combat |
+| `allowSubclass {playerId, allowed}` | Autorise (ou retire) le choix de spécialisation : `Character.subclassAllowed`, journal privé au joueur |
 | `giveItem {playerId, item, equip?}` | Trésor dans l'inventaire ou équipé directement |
 | `rest` | Repos long pour tous |
 | `addMap` / `updateMap` / `setActiveMap` / `removeMap` | Cartes (pas de changement pendant un combat) |

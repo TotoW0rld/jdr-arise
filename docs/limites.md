@@ -9,7 +9,7 @@ Recenser ici chaque `// shortcut:` du code (chercher `grep -rn "shortcut:" src`)
 | `src/ui/Dice3D.tsx` `RollView` | Un nombre de faces sans modèle (hors d4–d20 et d100) n'affiche aucun dé, seul le journal donne le résultat | Si ces dés servent en jeu (ajouter une pastille) |
 | `src/game/vision.ts` `isVisible` | Pas de murs ni de ligne de vue, seule la distance compte | Si les cartes ont des couloirs/murs importants |
 | `src/game/reducer.ts` `viewFor` | Les monstres cachés restent dans l'état envoyé aux joueurs (masqués au rendu) | Si la triche devient un sujet |
-| `src/net/session.ts` (hello) | Identité = pseudo, sans mot de passe | Si la partie sort du cercle d'amis |
+| `src/net/session.ts` (hello) | Identité = pseudo, sans mot de passe : quiconque tape le pseudo d'un joueur connecté prend sa place (reconnexion) | Si la partie sort du cercle d'amis |
 | `src/net/session.ts` (hello) | Toutes les images de carte sont envoyées à la connexion | Si les parties ont beaucoup de cartes |
 
 ## Autres limites

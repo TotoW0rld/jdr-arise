@@ -148,3 +148,16 @@ test('roll : valeurs des dés dans le journal, jet caché réservé au MJ', () =
   expect([triche.hidden, triche.to]).toEqual([undefined, undefined])
   expect(viewFor(s, 'p2').log.some(l => l.id === triche.id)).toBe(true)
 })
+
+test('spécialisation : niveau 20 + autorisation du MJ', () => {
+  let s = run(setup(), 'host', { type: 'join', playerId: 'p2', name: 'Bob', role: 'joueur' })
+  s = run(s, 'p2', { type: 'setCharacter', character: { ...newCharacter('healer', 'Bob'), level: 20 } })
+  const id = Object.keys(CLASSES.healer.subclasses)[0]
+  s = run(s, 'p2', { type: 'chooseSubclass', id })
+  expect(s.players.p2.character!.subclass).toBeNull() // pas autorisé
+  s = run(s, 'p2', { type: 'allowSubclass', playerId: 'p2', allowed: true })
+  expect(s.players.p2.character!.subclassAllowed).toBeFalsy() // joueur ne peut pas s'autoriser
+  s = run(s, 'host', { type: 'allowSubclass', playerId: 'p2', allowed: true })
+  s = run(s, 'p2', { type: 'chooseSubclass', id })
+  expect(s.players.p2.character!.subclass).toBe(id)
+})

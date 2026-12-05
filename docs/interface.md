@@ -18,6 +18,7 @@ Pseudo (mémorisé dans `localStorage` `arise.name`), créer une partie (rôle M
 - Bandeau initiative + mission sous la barre du haut.
 - Calque des dés 3D `DiceTray` (`Dice3D.tsx`, voir `carte.md`) entre la carte et les panneaux, en 2D comme en 3D.
 - Gauche : `GmPanel` (MJ uniquement). Droite : `Log` + `Dice`. Bas : `Hud` (si fiche).
+- Popup de montée de niveau `LevelUp` (dans `Game.tsx`) : `Game` mémorise niveau + `unlockedSkills` du perso local au rendu précédent (état `seen`) ; si le niveau monte (même classe + nom), popup « Niveau supérieur ! » (niveau final, rang s'il change, +2 points/niveau), puis bouton « Voir les compétences » s'il y en a de nouvelles. Plusieurs niveaux = cumul dans une seule popup. Rien au chargement ni à la reconnexion (`Game` remonté). Fermeture : bouton (focus auto) ou Échap. Seulement chez le joueur concerné. Si le niveau franchit `subclassUnlockLevel` d'une classe à spécialisations (prop `subUnlock`), message « choisir ta spécialisation… une fois que le MJ l'aura autorisée ». Tant qu'elle est ouverte, `Toasts` reçoit `muted` : les notifications système (hors messages MJ) sont consommées sans s'afficher et ne reviennent pas après fermeture ; le Journal garde tout.
 - Un joueur sans fiche voit obligatoirement `CharacterPicker`. Overlay « connexion perdue » si `status === 'lost'`.
 
 ## `Hud.tsx` — HUD joueur
@@ -27,7 +28,7 @@ Rang, nom, classe, niveau ; jauges PV/MP/XP ; DEF, regen, bonus ; bouton points 
 ## `Sheet.tsx` — fiche complète
 
 - `CharacterPicker` : nom + 5 cartes de classe, import de fiche `.json`.
-- `Sheet` onglets : **Profil** (rang, stats dérivées, attaque de base, attributs + points, spécialisation avec confirmation, export, changer de fiche) · **Compétences** (par groupe, verrouillées/débloquées, équiper pour le Magicien) · **Inventaire** (8 emplacements, objets : utiliser / équiper / jeter, or).
+- `Sheet` onglets : **Profil** (rang, stats dérivées, attaque de base, attributs + points, spécialisation avec confirmation, boutons masqués + « En attente de l'autorisation du MJ » tant que `subclassAllowed` est faux, export, changer de fiche) · **Compétences** (par groupe, équiper pour le Magicien ; un joueur ne voit que ses compétences débloquées — ni carte verrouillée ni compteur — ; prop `showLocked` = MJ : tout, verrous inclus). `SkillInfo` (exporté) : bloc nom/icône/MP/cooldown/effets/description, réutilisé par la popup de niveau · **Inventaire** (8 emplacements, objets : utiliser / équiper / jeter, or). Sans prop `changeClass` = fiche d'un autre joueur ouverte par le MJ : lecture seule (pseudo/attaque `readOnly`, pas de +, Choisir/Équiper/Utiliser/Jeter/Changer de fiche masqués), seul bouton : « Autoriser la spécialisation » / « Retirer l'autorisation » (`allowSubclass`, prop `playerId`) si niveau ≥ déblocage et pas encore choisie ; car toutes les actions de fiche du moteur visent le perso de l'émetteur.
 
 ## `GmPanel.tsx` — panneau MJ
 
@@ -37,8 +38,8 @@ Rang, nom, classe, niveau ; jauges PV/MP/XP ; DEF, regen, bonus ; bouton points 
 | Carte | Liste des cartes, import d'image (réduite à 2048 px JPEG), carte vide, nom, grille colonnes/lignes, visibilité (jour/pénombre/grotte), torches, brouillard (pinceaux, tout révéler/masquer) |
 | Trésors | Destinataire, objet (nom, description, emplacement, quantité, PV/MP rendus, équiper), XP hors combat |
 | Scénario | Mission diffusée, message à tous / privé, étapes de scénario privées |
-| Session | Joueurs connectés, nommer/retirer MJ, export de la sauvegarde (hôte) |
+| Session | Joueurs connectés, bouton « Fiche » (ouvre `Sheet` du joueur en lecture seule, compétences verrouillées incluses), nommer/retirer MJ, export de la sauvegarde (hôte) |
 
 ## `Side.tsx`
 
-`Log` (journal coloré par type ; entrées `hidden` en italique atténué, info-bulle « Visible par le MJ uniquement »), `Dice` (d4→d100, nombre, modificateur, jets d'attribut ; case « Lancer caché » pour le MJ, état local qui reste cochée entre les lancers et envoie `hidden` sur chaque `roll`), `Initiative` (ordre, tour actif surligné, clic = sélection), `Toasts` (entrées `toast`, 5 s).
+`Log` (journal coloré par type ; entrées `hidden` en italique atténué, info-bulle « Visible par le MJ uniquement »), `Dice` (d4→d100, nombre, modificateur, jets d'attribut ; case « Lancer caché » pour le MJ, état local qui reste cochée entre les lancers et envoie `hidden` sur chaque `roll`), `Initiative` (ordre, tour actif surligné, clic = sélection), `Toasts` (entrées `toast`, 5 s ; prop `muted` pendant `LevelUp`).

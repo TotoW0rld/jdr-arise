@@ -40,6 +40,7 @@ export interface Character {
   level: number; xp: number
   attrs: Record<Attr, number>; bonusPoints: number
   subclass: string | null
+  subclassAllowed?: boolean // autorisation du MJ pour chooseSubclass (absent = non)
   hp: number; mp: number
   cooldowns: Record<string, number>
   slots: string[] // sorts équipés (classes à slotLimit)

@@ -25,7 +25,7 @@ Règle Drive : **chaque tranche de 10 points = +1 sur le dé** concerné.
 - `gainXp` : par niveau gagné → +1 à chaque attribut, +2 points d'évolution, PV/MP restaurés. Retourne les compétences débloquées.
 - Points d'évolution : action `spendPoint` (+1 à un attribut).
 - `rank(level)` : F 1–10 · E 11–25 · D 26–40 · C 41–60 · B 61–75 · A 76–90 · S 91+.
-- Spécialisation au niveau `subclassUnlockLevel` (20), **irréversible** (`chooseSubclass`). Magicien : pas de spécialisation, 5 écoles, sorts équipés dans `slotLimit` (6) emplacements (`toggleSlot`).
+- Spécialisation au niveau `subclassUnlockLevel` (20), **irréversible** (`chooseSubclass`), seulement après autorisation du MJ (`allowSubclass` → `subclassAllowed`, absent = non). Magicien : pas de spécialisation, 5 écoles, sorts équipés dans `slotLimit` (6) emplacements (`toggleSlot`).
 
 ## Compétences
 

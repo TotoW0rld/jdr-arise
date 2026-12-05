@@ -36,6 +36,7 @@ export type Action =
   | { type: 'startCombat' }
   | { type: 'endCombat'; xp?: number }
   | { type: 'giveXp'; playerId: string; amount: number }
+  | { type: 'allowSubclass'; playerId: string; allowed: boolean }
   | { type: 'giveItem'; playerId: string; item: unknown; equip?: boolean }
   | { type: 'rest' }
   | { type: 'addMap'; name: string; imageId: string | null; cols: number; rows: number }
@@ -50,7 +51,7 @@ export type Action =
   | { type: 'setScenario'; scenario: Step[] }
 
 const MJ_ONLY = new Set<Action['type']>([
-  'addMonster', 'removeToken', 'applyHp', 'monsterAttack', 'startCombat', 'endCombat', 'giveXp', 'giveItem', 'rest',
+  'addMonster', 'removeToken', 'applyHp', 'monsterAttack', 'startCombat', 'endCombat', 'giveXp', 'allowSubclass', 'giveItem', 'rest',
   'addMap', 'updateMap', 'setActiveMap', 'removeMap', 'fogPaint', 'fogAll', 'toggleLight', 'setQuest', 'message', 'setScenario',
 ])
 
@@ -210,6 +211,7 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       if (!c) break
       const def = CLASSES[c.classId]
       if (c.subclass || !def.subclasses[action.id] || c.level < def.subclassUnlockLevel) break
+      if (!c.subclassAllowed) return deny('Le MJ doit d\'abord autoriser ta spécialisation')
       c.subclass = action.id // choix définitif, comme sur la fiche
       log('system', `${c.name} choisit la voie ${def.subclasses[action.id].name}`, { toast: true })
       break
@@ -371,6 +373,13 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
     case 'giveXp':
       grantXp(action.playerId, num(action.amount, 0, 1e7))
       break
+    case 'allowSubclass': {
+      const target = s.players[action.playerId]?.character
+      if (!target) break
+      target.subclassAllowed = !!action.allowed
+      log('system', action.allowed ? 'Le MJ t\'autorise à choisir ta spécialisation' : 'Le MJ retire l\'autorisation de spécialisation', { to: action.playerId, toast: true })
+      break
+    }
     case 'giveItem': {
       const target = s.players[action.playerId]?.character
       const item = sanitizeItem(action.item)

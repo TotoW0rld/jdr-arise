@@ -86,10 +86,12 @@ export function hostGame(name: string, role: Role, save?: Save) {
       if (msg?.t === 'hello' && !pid) {
         const id = playerIdOf(String(msg.name ?? ''))
         // shortcut: identité = pseudo, sans mot de passe ; ajouter un secret par joueur si la partie sort du cercle d'amis.
-        if (!id || id === session.me || [...conns.values()].includes(id)) {
+        if (!id || id === session.me) {
           conn.send({ t: 'error', text: 'Ce pseudo est déjà utilisé dans la partie' } satisfies Msg)
           return void setTimeout(() => conn.close(), 500)
         }
+        // même pseudo déjà connecté = reconnexion (onglet fermé sans 'close' WebRTC) : la nouvelle connexion remplace l'ancienne
+        for (const [old, oid] of conns) if (oid === id) { conns.delete(old); old.close() } // retiré avant close : pas de 'leave'
         conns.set(conn, id)
         // shortcut: toutes les images sont envoyées à la connexion ; n'envoyer que la carte active si les parties grossissent.
         for (const [aid, data] of Object.entries(currentSave().assets)) conn.send({ t: 'asset', id: aid, data } satisfies Msg)
@@ -152,6 +154,9 @@ export function leaveGame(keepState = false) {
   conns.clear()
   if (!keepState) set({ status: 'idle', state: null, assets: {}, error: undefined })
 }
+
+// onglet fermé : prévenir l'autre côté tout de suite (WebRTC ne signale pas toujours la fermeture)
+if (typeof window !== 'undefined') window.addEventListener('pagehide', () => peer?.destroy())
 
 // ─── commun ───
 export function dispatch(action: Action) {

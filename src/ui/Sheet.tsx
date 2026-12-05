@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { defense, importCharacter, maxHp, maxMp, mpRegen, newCharacter, power, rank, xpNeeded } from '../game/rules'
-import { ATTRS, CLASSES, SLOTS, type Attr, type Character, type ClassId, type Slot } from '../game/types'
+import { defense, importCharacter, maxHp, maxMp, mpRegen, newCharacter, power, rank, unlockedSkills, xpNeeded } from '../game/rules'
+import { ATTRS, CLASSES, SLOTS, type Attr, type Character, type ClassId, type Skill, type Slot } from '../game/types'
 import { dispatch } from '../net/session'
 import { Btn, Modal, download, readFile } from './kit'
 
@@ -51,7 +51,8 @@ export function CharacterPicker({ playerName, onClose }: { playerName: string; o
   )
 }
 
-function Profil({ c, changeClass }: { c: Character; changeClass: () => void }) {
+function Profil({ c, changeClass, playerId }: { c: Character; changeClass?: () => void; playerId?: string }) {
+  const ro = !changeClass
   const def = CLASSES[c.classId]
   const r = rank(c.level)
   const [pending, setPending] = useState<string | null>(null)
@@ -60,7 +61,7 @@ function Profil({ c, changeClass }: { c: Character; changeClass: () => void }) {
     <div className="grid md:grid-cols-2 gap-4">
       <div className="space-y-3">
         <label className="block"><span className="label">Pseudo</span>
-          <input className="input mt-1" defaultValue={c.name} maxLength={30} onBlur={e => e.target.value.trim() && e.target.value !== c.name && dispatch({ type: 'patchChar', name: e.target.value })} />
+          <input className="input mt-1" defaultValue={c.name} maxLength={30} readOnly={ro} onBlur={e => e.target.value.trim() && e.target.value !== c.name && dispatch({ type: 'patchChar', name: e.target.value })} />
         </label>
         <div className="flex gap-4 items-center">
           <div className="w-14 h-14 grid place-items-center border-2 text-3xl font-bold" style={{ borderColor: r.color, color: r.color }}>{r.letter}</div>
@@ -75,11 +76,11 @@ function Profil({ c, changeClass }: { c: Character; changeClass: () => void }) {
           <span><span className="text-dim">Bonus dégâts/soins </span>+{power(c)}</span><span><span className="text-dim">Crédits </span><span className="text-gold">{c.gold}</span></span>
         </div>
         <label className="block max-w-40"><span className="label">Attaque de base (dés)</span>
-          <input className="input mt-1" defaultValue={c.atk} maxLength={20} onBlur={e => dispatch({ type: 'patchChar', atk: e.target.value })} />
+          <input className="input mt-1" defaultValue={c.atk} maxLength={20} readOnly={ro} onBlur={e => dispatch({ type: 'patchChar', atk: e.target.value })} />
         </label>
         <div className="flex gap-2 flex-wrap pt-2">
           <Btn onClick={() => download(`fiche-${c.name}.json`, c)}>Exporter la fiche</Btn>
-          <Btn danger onClick={changeClass}>Changer de fiche…</Btn>
+          {changeClass && <Btn danger onClick={changeClass}>Changer de fiche…</Btn>}
         </div>
       </div>
 
@@ -91,7 +92,7 @@ function Profil({ c, changeClass }: { c: Character; changeClass: () => void }) {
               <div key={a} className="border border-line p-1.5 text-center">
                 <div className="label">{ATTRS[a]}</div>
                 <div className="font-mono text-xl">{c.attrs[a]}</div>
-                {c.bonusPoints > 0 && <Btn className="w-full py-0! mt-1" aria-label={`Augmenter ${ATTRS[a]}`} onClick={() => dispatch({ type: 'spendPoint', attr: a })}>+</Btn>}
+                {c.bonusPoints > 0 && !ro && <Btn className="w-full py-0! mt-1" aria-label={`Augmenter ${ATTRS[a]}`} onClick={() => dispatch({ type: 'spendPoint', attr: a })}>+</Btn>}
               </div>
             ))}
           </div>
@@ -106,8 +107,11 @@ function Profil({ c, changeClass }: { c: Character; changeClass: () => void }) {
               </div>
             ) : c.level < def.subclassUnlockLevel ? (
               <p className="text-sm text-dim border border-line p-2">Disponible au niveau {def.subclassUnlockLevel} (niv. {c.level} actuellement).</p>
+            ) : ro ? (
+              playerId && <Btn on={c.subclassAllowed} onClick={() => dispatch({ type: 'allowSubclass', playerId, allowed: !c.subclassAllowed })}>{c.subclassAllowed ? 'Retirer l\'autorisation' : 'Autoriser la spécialisation'}</Btn>
             ) : (
               <div className="space-y-1.5">
+                {!c.subclassAllowed && <p className="text-sm text-gold">En attente de l'autorisation du MJ</p>}
                 {subs.map(s => (
                   <div key={s.id} className="border p-2" style={{ borderColor: pending === s.id ? s.color : 'var(--color-line)' }}>
                     <div className="flex justify-between gap-2 items-start">
@@ -115,7 +119,7 @@ function Profil({ c, changeClass }: { c: Character; changeClass: () => void }) {
                         <div className="font-bold" style={{ color: s.color }}>{s.icon} {s.name}</div>
                         <div className="text-xs text-dim">{s.desc} — {s.passif}</div>
                       </div>
-                      {pending === s.id
+                      {!c.subclassAllowed ? null : pending === s.id
                         ? <span className="flex gap-1 shrink-0"><Btn on onClick={() => dispatch({ type: 'chooseSubclass', id: s.id })}>Confirmer</Btn><Btn onClick={() => setPending(null)}>Annuler</Btn></span>
                         : <Btn className="shrink-0" onClick={() => setPending(s.id)}>Choisir</Btn>}
                     </div>
@@ -131,15 +135,34 @@ function Profil({ c, changeClass }: { c: Character; changeClass: () => void }) {
   )
 }
 
-function Competences({ c }: { c: Character }) {
+/** Nom, icône, coût, cooldown, effets et description d'une compétence (fiche + popup de niveau). */
+export const SkillInfo = ({ s }: { s: Skill }) => (
+  <>
+    <div className="flex justify-between gap-2">
+      <span className="font-bold">{s.icon} {s.name}</span>
+      <span className="font-mono text-xs text-mp shrink-0">{s.cost} MP · {s.cd}T</span>
+    </div>
+    <div className="font-mono text-xs">
+      {s.dmg && <span className="text-hp mr-2">{s.dmg}</span>}
+      {s.heal && <span className="text-emerald-400 mr-2">{s.heal}</span>}
+      {s.effect && <span className="text-dim">{s.effect}</span>}
+    </div>
+    <p className="text-xs text-dim leading-snug mt-0.5">{s.desc}</p>
+  </>
+)
+
+function Competences({ c, showLocked, ro }: { c: Character; showLocked: boolean; ro: boolean }) {
   const def = CLASSES[c.classId]
+  const unlocked = unlockedSkills(c)
   const groups = [...new Set(def.skills.map(s => (def.slotLimit ? s.groupLabel : s.group)))]
     .filter(g => def.slotLimit || g === 'base' || !c.subclass || g === c.subclass)
   return (
     <div className="space-y-4">
       {def.slotLimit > 0 && <p className="text-sm"><span className="text-accent font-mono">{c.slots.length} / {def.slotLimit}</span> <span className="text-dim">sorts équipés dans la barre d'actions.</span></p>}
       {groups.map(g => {
-        const skills = def.skills.filter(s => (def.slotLimit ? s.groupLabel : s.group) === g)
+        // le joueur ne voit que ses compétences débloquées (surprise au déblocage) ; le MJ voit tout
+        const skills = def.skills.filter(s => (def.slotLimit ? s.groupLabel : s.group) === g && (showLocked || unlocked.includes(s)))
+        if (!skills.length) return null
         return (
           <div key={g}>
             <div className="label text-accent! mb-1.5">{skills[0].groupLabel}{def.subclasses[g] ? ` — ${def.subclasses[g].passif}` : ''}</div>
@@ -149,19 +172,10 @@ function Competences({ c }: { c: Character }) {
                 const equipped = c.slots.includes(s.id)
                 return (
                   <div key={s.id} className={`border p-2 text-sm ${locked ? 'border-line opacity-45' : equipped ? 'border-accent' : 'border-line'}`}>
-                    <div className="flex justify-between gap-2">
-                      <span className="font-bold">{s.icon} {s.name}</span>
-                      <span className="font-mono text-xs text-mp shrink-0">{s.cost} MP · {s.cd}T</span>
-                    </div>
-                    <div className="font-mono text-xs">
-                      {s.dmg && <span className="text-hp mr-2">{s.dmg}</span>}
-                      {s.heal && <span className="text-emerald-400 mr-2">{s.heal}</span>}
-                      {s.effect && <span className="text-dim">{s.effect}</span>}
-                    </div>
-                    <p className="text-xs text-dim leading-snug mt-0.5">{s.desc}</p>
+                    <SkillInfo s={s} />
                     <div className="flex justify-between items-center mt-1">
                       <span className="label">{locked ? `🔒 Niveau ${s.unlockAt}` : `Rang ${s.level}`}</span>
-                      {def.slotLimit > 0 && !locked && <Btn className="py-0!" on={equipped} onClick={() => dispatch({ type: 'toggleSlot', skillId: s.id })}>{equipped ? 'Retirer' : 'Équiper'}</Btn>}
+                      {def.slotLimit > 0 && !locked && !ro && <Btn className="py-0!" on={equipped} onClick={() => dispatch({ type: 'toggleSlot', skillId: s.id })}>{equipped ? 'Retirer' : 'Équiper'}</Btn>}
                     </div>
                   </div>
                 )
@@ -174,7 +188,7 @@ function Competences({ c }: { c: Character }) {
   )
 }
 
-function Inventaire({ c }: { c: Character }) {
+function Inventaire({ c, ro }: { c: Character; ro: boolean }) {
   return (
     <div className="grid md:grid-cols-2 gap-4">
       <div>
@@ -188,7 +202,7 @@ function Inventaire({ c }: { c: Character }) {
                 {item ? (
                   <div className="flex justify-between items-start gap-1">
                     <div className="min-w-0"><div className="font-semibold truncate">{item.name}</div>{item.desc && <div className="text-xs text-dim">{item.desc}</div>}</div>
-                    <Btn className="py-0! shrink-0" aria-label={`Retirer ${item.name}`} onClick={() => dispatch({ type: 'unequip', slot })}>Retirer</Btn>
+                    {!ro && <Btn className="py-0! shrink-0" aria-label={`Retirer ${item.name}`} onClick={() => dispatch({ type: 'unequip', slot })}>Retirer</Btn>}
                   </div>
                 ) : <div className="text-dim text-sm">— vide —</div>}
               </div>
@@ -208,9 +222,9 @@ function Inventaire({ c }: { c: Character }) {
                   {[item.slot && SLOTS[item.slot], item.hp && `+${item.hp} PV`, item.mp && `+${item.mp} MP`, item.desc].filter(Boolean).join(' · ')}
                 </div>
               </div>
-              {(item.hp || item.mp) && <Btn onClick={() => dispatch({ type: 'useItem', itemId: item.id })}>Utiliser</Btn>}
-              {item.slot && <Btn onClick={() => dispatch({ type: 'equip', itemId: item.id })}>Équiper</Btn>}
-              <Btn danger aria-label={`Jeter ${item.name}`} onClick={() => confirm(`Jeter ${item.name} ?`) && dispatch({ type: 'dropItem', itemId: item.id })}>✕</Btn>
+              {!ro && (item.hp || item.mp) && <Btn onClick={() => dispatch({ type: 'useItem', itemId: item.id })}>Utiliser</Btn>}
+              {!ro && item.slot && <Btn onClick={() => dispatch({ type: 'equip', itemId: item.id })}>Équiper</Btn>}
+              {!ro && <Btn danger aria-label={`Jeter ${item.name}`} onClick={() => confirm(`Jeter ${item.name} ?`) && dispatch({ type: 'dropItem', itemId: item.id })}>✕</Btn>}
             </li>
           ))}
         </ul>
@@ -219,16 +233,17 @@ function Inventaire({ c }: { c: Character }) {
   )
 }
 
-export function Sheet({ c, tab, setTab, onClose, changeClass }: { c: Character; tab: SheetTab; setTab: (t: SheetTab) => void; onClose: () => void; changeClass: () => void }) {
+export function Sheet({ c, tab, setTab, onClose, changeClass, playerId, showLocked = false }: { c: Character; showLocked?: boolean; tab: SheetTab; setTab: (t: SheetTab) => void; onClose: () => void; changeClass?: () => void; playerId?: string }) {
+  // sans changeClass = fiche d'un autre (vue MJ) : lecture seule, les actions du moteur visent toujours le perso de l'émetteur
   const tabs: [SheetTab, string][] = [['profil', 'Profil'], ['competences', 'Compétences'], ['inventaire', 'Inventaire & équipement']]
   return (
     <Modal wide onClose={onClose} title={`Fiche — ${c.name} · ${CLASSES[c.classId].nom}`}>
       <div className="flex gap-1.5 mb-4" role="tablist">
         {tabs.map(([id, label]) => <Btn key={id} role="tab" aria-selected={tab === id} on={tab === id} onClick={() => setTab(id)}>{label}</Btn>)}
       </div>
-      {tab === 'profil' && <Profil c={c} changeClass={changeClass} />}
-      {tab === 'competences' && <Competences c={c} />}
-      {tab === 'inventaire' && <Inventaire c={c} />}
+      {tab === 'profil' && <Profil c={c} changeClass={changeClass} playerId={playerId} />}
+      {tab === 'competences' && <Competences c={c} showLocked={showLocked} ro={!changeClass} />}
+      {tab === 'inventaire' && <Inventaire c={c} ro={!changeClass} />}
     </Modal>
   )
 }
