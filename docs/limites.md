@@ -6,6 +6,7 @@ Recenser ici chaque `// shortcut:` du code (chercher `grep -rn "shortcut:" src`)
 
 | Où | Limite | Quand l'améliorer |
 |---|---|---|
+| `src/ui/Dice3D.tsx` `RollView` | Un nombre de faces sans modèle (hors d4–d20 et d100) n'affiche aucun dé, seul le journal donne le résultat | Si ces dés servent en jeu (ajouter une pastille) |
 | `src/game/vision.ts` `isVisible` | Pas de murs ni de ligne de vue, seule la distance compte | Si les cartes ont des couloirs/murs importants |
 | `src/game/reducer.ts` `viewFor` | Les monstres cachés restent dans l'état envoyé aux joueurs (masqués au rendu) | Si la triche devient un sujet |
 | `src/net/session.ts` (hello) | Identité = pseudo, sans mot de passe | Si la partie sort du cercle d'amis |
@@ -22,6 +23,6 @@ Recenser ici chaque `// shortcut:` du code (chercher `grep -rn "shortcut:" src`)
 
 ## Pas encore fait
 
-- Bestiaire et catalogue d'objets depuis les docs Drive « Ennemis/boss » et « Objet/Sort/Compétence ».
+- Bestiaire et catalogue d'objets depuis les docs Drive « Ennemis/boss » et « Objet/Sort/Compétence ». En attente : un ami prépare le bestiaire, le fournir avant de coder.
 - Système de maîtrise et capture du Dompteur (doc « Plan Base »).
-- Hébergement en ligne de `dist/` pour jouer à distance.
+- Skins de dés (apparence au choix pour les dés 3D), idée à faire plus tard.

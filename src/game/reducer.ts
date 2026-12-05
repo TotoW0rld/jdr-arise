@@ -23,7 +23,7 @@ export type Action =
   | { type: 'unequip'; slot: Slot }
   | { type: 'useItem'; itemId: string }
   | { type: 'dropItem'; itemId: string }
-  | { type: 'roll'; sides: number; count: number; mod: number; label?: string }
+  | { type: 'roll'; sides: number; count: number; mod: number; label?: string; hidden?: boolean }
   | { type: 'moveToken'; tokenId: string; x: number; y: number }
   | { type: 'setLight'; tokenId: string; on: boolean }
   | { type: 'endTurn' }
@@ -89,7 +89,7 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
   const isMj = actor?.role === 'mj'
   let map = activeMap(s)
 
-  const log = (kind: LogEntry['kind'], text: string, opts: { to?: string; toast?: boolean } = {}) => {
+  const log = (kind: LogEntry['kind'], text: string, opts: Pick<LogEntry, 'to' | 'toast' | 'dice' | 'hidden'> = {}) => {
     s.log.push({ id: ++s.seq, kind, text, ...opts })
     if (s.log.length > 80) s.log.splice(0, s.log.length - 80)
   }
@@ -283,7 +283,9 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       const sides = num(action.sides, 2, 1000), count = num(action.count, 1, 20), mod = num(action.mod, -999, 999)
       const r = rollDice(`${count}d${sides}`)!
       const who = c?.name ?? actor.name
-      log('roll', `${who} lance ${count}d${sides}${mod ? (mod > 0 ? `+${mod}` : mod) : ''}${action.label ? ` (${txt(action.label, 30)})` : ''} → ${r.total + mod} ${count > 1 || mod ? r.detail : ''}`)
+      const hidden = isMj && action.hidden === true // un joueur ne peut pas cacher son jet : drapeau ignoré
+      log('roll', `${hidden ? '(caché) ' : ''}${who} lance ${count}d${sides}${mod ? (mod > 0 ? `+${mod}` : mod) : ''}${action.label ? ` (${txt(action.label, 30)})` : ''} → ${r.total + mod} ${count > 1 || mod ? r.detail : ''}`,
+        { dice: { sides, values: r.rolls, mod }, ...(hidden && { to: actorId, hidden: true as const }) })
       break
     }
     case 'moveToken': {

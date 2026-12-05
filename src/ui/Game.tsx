@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { viewFor } from '../game/reducer'
 import { CLASSES, type GameState } from '../game/types'
 import { dispatch, leaveGame, type Session } from '../net/session'
+import { DiceTray } from './Dice3D'
 import { GmPanel } from './GmPanel'
 import { Hud } from './Hud'
 import { Btn, Win } from './kit'
@@ -41,6 +42,7 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
   return (
     <div className="h-full relative overflow-hidden" style={c ? ({ '--accent': CLASSES[c.classId].accent } as React.CSSProperties) : undefined}>
       <MapView state={state} assets={session.assets} me={me} selected={selected} select={select} tool={tool} onCell={onCell} />
+      <DiceTray log={state.log} />
 
       {/* calque d'interface : seuls les panneaux captent la souris, la carte reste jouable entre eux */}
       <div className="absolute inset-0 p-2 flex flex-col gap-2 pointer-events-none *:pointer-events-auto">

@@ -7,7 +7,7 @@ Code : `src/game/reducer.ts`. Tests : `src/game/game.test.ts`. Ne tourne **que c
 - Clone l'état (`structuredClone`), mute la copie, la renvoie.
 - Action refusée → renvoie **la même référence** `state` (pas de diffusion). `deny(texte)` envoie une notification privée à l'acteur.
 - `MJ_ONLY` : actions réservées au MJ. Les actions joueur portent sur **son propre** personnage/token.
-- `log(kind, text, { to?, toast? })` : journal limité à 80 entrées ; `to` = privé, `toast` = notification à l'écran.
+- `log(kind, text, { to?, toast?, dice?, hidden? })` : journal limité à 80 entrées ; `to` = privé, `toast` = notification à l'écran, `dice` = jet brut (`LogEntry.dice`), `hidden` = jet caché du MJ.
 - `placePlayers()` : chaque joueur avec fiche a un token sur la carte active (appelé à `join`, `setCharacter`, `setActiveMap`). `freeCell()` part du centre de la carte.
 - Variable locale `map` = carte active ; la réassigner si l'action change de carte.
 
@@ -27,7 +27,7 @@ Code : `src/game/reducer.ts`. Tests : `src/game/game.test.ts`. Ne tourne **que c
 | `useSkill {skillId \| null, targetId?}` | MP, cooldown, dégâts/soins auto sur la cible (soin : soi par défaut) |
 | `equip {itemId}` / `unequip {slot}` | Équipement |
 | `useItem {itemId}` / `dropItem {itemId}` | Consommable / jeter |
-| `roll {sides, count, mod, label?}` | Jet de dés public |
+| `roll {sides, count, mod, label?, hidden?}` | Jet de dés ; l'entrée de journal porte `dice {sides, values, mod}` (valeurs tirées par le moteur, l'animation 3D ne tire rien). `hidden` (MJ seulement, ignoré pour un joueur) → entrée privée `to: actorId`, `hidden: true`, texte « (caché) » : filtrée par `viewFor` pour les joueurs, visible de tous les MJ |
 | `moveToken {tokenId, x, y}` | Son token (MJ : tous) |
 | `setLight {tokenId, on}` | Torche portée |
 | `endTurn` | Fin de son tour (MJ : passe n'importe quel tour) |

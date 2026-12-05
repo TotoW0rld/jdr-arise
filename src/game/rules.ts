@@ -74,7 +74,7 @@ export const fullRest = (c: Character): Character => ({ ...c, hp: maxHp(c), mp: 
  * Lance la partie « dés » en tête d'une expression de fiche : "3d6 AoE", "2×1d4", "1d8+1d4 mag.", "10".
  * Renvoie null si l'expression ne commence pas par des dés (ex. "Bouclier 3d6", "50% PV max").
  */
-export function rollDice(expr: string, rng = Math.random): { total: number; detail: string } | null {
+export function rollDice(expr: string, rng = Math.random): { total: number; detail: string; rolls: number[] } | null {
   const m = expr.trim().match(/^(?:(\d+)\s*[x×]\s*)?(\d+d\d+(?:\s*\+\s*\d+d\d+)*|\d+$)/i)
   if (!m) return null
   const times = Math.min(int(m[1] ?? 1, 1, 20), 20)
@@ -87,7 +87,7 @@ export function rollDice(expr: string, rng = Math.random): { total: number; deta
       for (let i = 0; i < Math.min(n, 100); i++) rolls.push(1 + Math.floor(rng() * Math.min(sides, 1000)))
     }
   }
-  return { total: flat + rolls.reduce((a, b) => a + b, 0), detail: rolls.length ? `[${rolls.join(', ')}]` : '' }
+  return { total: flat + rolls.reduce((a, b) => a + b, 0), detail: rolls.length ? `[${rolls.join(', ')}]` : '', rolls }
 }
 
 /** Ce qu'une compétence applique automatiquement à la cible, s'il y a lieu. */

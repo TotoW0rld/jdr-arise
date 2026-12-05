@@ -128,3 +128,23 @@ test('changement de carte : les tokens des joueurs suivent la carte active', () 
   s = run(s, 'host', { type: 'setActiveMap', id: next.id })
   expect(s.tokens.filter(t => t.playerId).map(t => [t.mapId, t.x, t.y])).toEqual([[next.id, 5, 5]])
 })
+
+test('roll : valeurs des dés dans le journal, jet caché réservé au MJ', () => {
+  let s = run(setup(), 'host', { type: 'join', playerId: 'p2', name: 'Bob', role: 'joueur' })
+  s = run(s, 'p1', { type: 'roll', sides: 6, count: 3, mod: 2 })
+  const pub = s.log.at(-1)!
+  expect(pub.dice!.values).toHaveLength(3)
+  expect(pub.text).toContain(`→ ${pub.dice!.values.reduce((a, b) => a + b, 0) + 2} `)
+  expect(pub.to).toBeUndefined()
+
+  s = run(s, 'host', { type: 'roll', sides: 20, count: 1, mod: 0, hidden: true })
+  const secret = s.log.at(-1)!
+  expect([secret.hidden, secret.to, secret.text.startsWith('(caché)')]).toEqual([true, 'host', true])
+  expect(viewFor(s, 'p1').log.some(l => l.id === secret.id)).toBe(false)
+  expect(viewFor(s, 'host').log.some(l => l.id === secret.id)).toBe(true)
+
+  s = run(s, 'p1', { type: 'roll', sides: 20, count: 1, mod: 0, hidden: true })
+  const triche = s.log.at(-1)!
+  expect([triche.hidden, triche.to]).toEqual([undefined, undefined])
+  expect(viewFor(s, 'p2').log.some(l => l.id === triche.id)).toBe(true)
+})

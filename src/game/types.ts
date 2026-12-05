@@ -74,7 +74,10 @@ export interface MapDef {
   lights: { x: number; y: number; radius: number }[]
 }
 export interface Combat { order: { tokenId: string; init: number }[]; turn: number; round: number; xpPool: number }
-export interface LogEntry { id: number; kind: 'roll' | 'skill' | 'system' | 'mj' | 'hp'; text: string; to?: string; toast?: boolean }
+export interface LogEntry { id: number; kind: 'roll' | 'skill' | 'system' | 'mj' | 'hp'; text: string; to?: string; toast?: boolean
+  dice?: { sides: number; values: number[]; mod: number } // jet brut, pour l'animation des dés
+  hidden?: true // jet caché du MJ (toujours avec `to`)
+}
 export interface Step { id: string; text: string; done: boolean }
 
 export interface GameState {

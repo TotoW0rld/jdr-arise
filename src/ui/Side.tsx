@@ -14,7 +14,7 @@ export function Log({ log }: { log: LogEntry[] }) {
     <Win title="Journal" className="flex flex-col min-h-0 flex-1">
       <div className="overflow-y-auto p-2 space-y-1 text-sm leading-snug" role="log" aria-live="off">
         {log.length === 0 && <p className="text-dim">— En attente d'actions —</p>}
-        {log.map(l => <p key={l.id} className={KIND[l.kind]}>{l.text}</p>)}
+        {log.map(l => <p key={l.id} className={`${KIND[l.kind]} ${l.hidden ? 'italic opacity-60' : ''}`} title={l.hidden ? 'Visible par le MJ uniquement' : undefined}>{l.text}</p>)}
         <div ref={end} />
       </div>
     </Win>
@@ -24,26 +24,33 @@ export function Log({ log }: { log: LogEntry[] }) {
 export function Dice({ me }: { me: Player }) {
   const [count, setCount] = useState(1)
   const [mod, setMod] = useState(0)
+  const [hidden, setHidden] = useState(false) // MJ seulement : reste coché entre les lancers
   const c = me.character
   return (
     <Win title="Dés">
       <div className="p-2 space-y-2">
         <div className="grid grid-cols-4 gap-1">
           {[4, 6, 8, 10, 12, 20, 100].map(sides => (
-            <Btn key={sides} className="font-mono" onClick={() => dispatch({ type: 'roll', sides, count, mod })}>d{sides}</Btn>
+            <Btn key={sides} className="font-mono" onClick={() => dispatch({ type: 'roll', sides, count, mod, hidden })}>d{sides}</Btn>
           ))}
         </div>
         <div className="flex gap-2 items-end">
           <label className="flex-1"><span className="label">Nombre</span><input type="number" min={1} max={20} className="input" value={count} onChange={e => setCount(Math.min(20, Math.max(1, +e.target.value || 1)))} /></label>
           <label className="flex-1"><span className="label">Modificateur</span><input type="number" className="input" value={mod} onChange={e => setMod(+e.target.value || 0)} /></label>
         </div>
+        {me.role === 'mj' && (
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" className="accent-accent" checked={hidden} onChange={e => setHidden(e.target.checked)} />
+            <span className="label">Lancer caché</span>
+          </label>
+        )}
         {c && (
           <div>
             <div className="label mb-1">Jet d'attribut · d20 + 1 par tranche de 10</div>
             <div className="grid grid-cols-6 gap-1">
               {(Object.keys(ATTRS) as Attr[]).map(a => (
                 <Btn key={a} className="px-0! text-xs uppercase" title={`${ATTRS[a]} ${c.attrs[a]}`}
-                  onClick={() => dispatch({ type: 'roll', sides: 20, count: 1, mod: Math.floor(c.attrs[a] / 10) + mod, label: ATTRS[a] })}>{a}</Btn>
+                  onClick={() => dispatch({ type: 'roll', sides: 20, count: 1, mod: Math.floor(c.attrs[a] / 10) + mod, label: ATTRS[a], hidden })}>{a}</Btn>
               ))}
             </div>
           </div>
