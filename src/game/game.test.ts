@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { fitSize, initialState, reduce, viewFor, type Action } from './reducer'
 import { gainXp, importCharacter, maxHp, maxMp, newCharacter, rollDice, unlockedSkills } from './rules'
 import { CLASSES, type GameState } from './types'
-import { isVisible } from './vision'
+import { isVisible, lightAt, lightSources } from './vision'
 
 const run = (s: GameState, actor: string, ...actions: Action[]) => actions.reduce((st, a) => reduce(st, a, actor), s)
 function setup() {
@@ -119,6 +119,21 @@ test('vision : brouillard, obscurité, torche ; notes MJ cachées aux joueurs', 
   expect(see(s, x + 1, y)).toBe(true)
   expect(viewFor(s, 'p1').scenario).toEqual([])
   expect(viewFor(s, 'host').scenario).toHaveLength(1)
+})
+
+test('lightAt : dégradé au bord, 0,5 pile au rayon ; isVisible = lumière ≥ 0,5', () => {
+  const src = [{ x: 0, y: 0, radius: 2 }, { x: 10, y: 0, radius: 5 }]
+  expect([lightAt(src, 0, 0), lightAt(src, 1, 0), lightAt(src, 2, 0), lightAt(src, 3, 0)]).toEqual([1, 1, 0.5, 0])
+  expect(lightAt(src, 2.5, 0)).toBeCloseTo(1 / 6)
+  expect(lightAt(src, 6, 0)).toBe(1) // la plus forte des sources
+  expect(lightAt([], 0, 0)).toBe(0)
+
+  let s = setup()
+  s = run(s, 'host', { type: 'updateMap', id: s.activeMapId, patch: { vision: 'penombre' } })
+  s = run(s, 'p1', { type: 'setLight', tokenId: s.tokens[0].id, on: true })
+  const m = s.maps[0], { x, y } = s.tokens[0] // pénombre 6 cases > torche 5 : le rayon reste 6
+  expect(lightSources(m, s.tokens).filter(l => l.x === x && l.y === y).map(l => l.radius)).toEqual([6])
+  expect([isVisible(m, s.tokens, x + 6, y), isVisible(m, s.tokens, x + 7, y)]).toEqual([true, false])
 })
 
 test('changement de carte : les tokens des joueurs suivent la carte active', () => {

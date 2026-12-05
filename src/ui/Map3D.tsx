@@ -8,7 +8,7 @@ import { VISION } from '../game/types'
 import { isVisible, lightSources } from '../game/vision'
 import { dispatch } from '../net/session'
 import { Props3D } from './Decor3D'
-import { TURN_COLOR, brushAction, brushCells, shownProps, tokenLook, type MapProps } from './map'
+import { TURN_COLOR, brushAction, brushCells, shadeCanvas, shownProps, tokenLook, type MapProps } from './map'
 
 // Étiquette nom + jauge de PV : un sprite, toujours face caméra et lisible dans le noir (matériau non éclairé).
 function Label({ name, ratio, bar, color, y }: { name: string; ratio: number; bar: string; color: string; y: number }) {
@@ -104,20 +104,16 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
   }, [map.cols, map.rows])
   useEffect(() => () => grid.dispose(), [grid])
 
-  // brouillard : une texture d'un pixel par case, posée juste au-dessus du sol
+  // obscurité + brouillard : le même masque qu'en 2D (SHADE_K pixels par case), posé juste au-dessus du sol
   const fog = useMemo(() => {
-    if (!map.fog) return null
-    const data = new Uint8Array(map.cols * map.rows * 4)
-    // lignes inversées : la ligne 0 d'une DataTexture est en bas du plan, la ligne 0 de la carte en haut
-    for (let i = 0; i < map.revealed.length; i++) {
-      const row = map.rows - 1 - Math.floor(i / map.cols)
-      data.set([5, 7, 11, map.revealed[i] === '1' ? 0 : isMj ? 140 : 255], (row * map.cols + (i % map.cols)) * 4)
-    }
-    const t = new THREE.DataTexture(data, map.cols, map.rows)
-    t.magFilter = THREE.NearestFilter
-    t.needsUpdate = true
+    const cv = shadeCanvas(map, state.tokens, isMj)
+    if (!cv) return null
+    const t = new THREE.CanvasTexture(cv)
+    t.colorSpace = THREE.SRGBColorSpace // + toneMapped={false} : même teinte que le fond, comme en 2D
+    t.repeat.set(1 - 2 / cv.width, 1 - 2 / cv.height) // recadre la marge d'un échantillon
+    t.offset.set(1 / cv.width, 1 / cv.height)
     return t
-  }, [map.fog, map.revealed, map.cols, map.rows, isMj])
+  }, [map, state.tokens, isMj])
   useEffect(() => () => fog?.dispose(), [fog])
 
   const span = Math.max(map.cols, map.rows)
@@ -170,6 +166,7 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
             <planeGeometry args={[map.cols, map.rows]} />
             <meshStandardMaterial map={scene ? null : texture} color={texture && !scene ? '#ffffff' : scene ? '#1a1f29' : '#263043'} roughness={1} />
           </mesh>
+          {/* shortcut: toile de scène non couverte par le masque d'obscurité (seul l'éclairage l'assombrit), à masquer si le mode scène sert dans le noir */}
           {scene && texture && (
             <mesh position={[map.cols / 2, (map.cols * 1.5) / aspect / 2 - 0.3, -0.05]} raycast={() => null}>
               <planeGeometry args={[map.cols * 1.5, (map.cols * 1.5) / aspect]} />
@@ -183,7 +180,7 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
           {fog && (
             <mesh rotation-x={-Math.PI / 2} position={[map.cols / 2, 0.03, map.rows / 2]} raycast={() => null}>
               <planeGeometry args={[map.cols, map.rows]} />
-              <meshBasicMaterial map={fog} transparent depthWrite={false} />
+              <meshBasicMaterial map={fog} transparent depthWrite={false} toneMapped={false} />
             </mesh>
           )}
 

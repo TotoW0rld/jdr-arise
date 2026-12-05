@@ -1,9 +1,9 @@
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { activeMap, activeTokenId } from '../game/reducer'
 import { PROPS, type PropKind, type Token } from '../game/types'
-import { isVisible, lightSources } from '../game/vision'
+import { isVisible } from '../game/vision'
 import { dispatch } from '../net/session'
-import { TURN_COLOR, brushAction, brushCells, shownProps, tokenLook, type MapProps } from './map'
+import { TURN_COLOR, SHADE_K, brushAction, brushCells, shadeCanvas, shownProps, tokenLook, type MapProps } from './map'
 
 const CELL = 48
 type Drag = { kind: 'pan'; moved: boolean } | { kind: 'token'; id: string; x: number; y: number } | { kind: 'paint'; seen: Set<number> }
@@ -57,7 +57,6 @@ const PROP_ICON: Record<PropKind, (c: CanvasRenderingContext2D) => void> = {
 
 export function Map2D({ state, assets, me, selected, select, tool, onCell }: MapProps) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const shade = useRef<HTMLCanvasElement>(null) // calque obscurité + brouillard
   const view = useRef({ scale: 1, x: 0, y: 0 })
   const drag = useRef<Drag | null>(null)
   const [, redraw] = useReducer((n: number) => n + 1, 0)
@@ -68,6 +67,7 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
   const tokens = state.tokens.filter(t => t.mapId === map.id)
   const shown = tokens.filter(t => isMj || t.playerId || isVisible(map, tokens, t.x, t.y))
   const src = map.imageId ? assets[map.imageId] : undefined
+  const shade = useMemo(() => shadeCanvas(map, state.tokens, isMj), [map, state.tokens, isMj]) // obscurité + brouillard, comme en 3D
 
   useEffect(() => {
     setImg(null)
@@ -93,10 +93,10 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
   }, [])
 
   useEffect(() => {
-    const cv = canvas.current!, sh = shade.current!
+    const cv = canvas.current!
     const dpr = window.devicePixelRatio || 1
     const w = cv.clientWidth, h = cv.clientHeight
-    for (const c of [cv, sh]) if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr }
+    if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr }
     const v = view.current
     const W = map.cols * CELL, H = map.rows * CELL
     const place = (c: CanvasRenderingContext2D) => c.setTransform(dpr * v.scale, 0, 0, dpr * v.scale, dpr * v.x, dpr * v.y)
@@ -176,33 +176,11 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
     }
     for (const t of shown) if (!t.playerId) drawToken(t, false)
 
-    if (map.vision !== 'jour' || map.fog) {
-      const s = sh.getContext('2d')!
-      s.setTransform(1, 0, 0, 1, 0, 0)
-      s.clearRect(0, 0, sh.width, sh.height)
-      place(s)
-      if (map.vision !== 'jour') {
-        s.globalCompositeOperation = 'source-over'
-        s.fillStyle = `rgba(0,0,0,${isMj ? 0.35 : map.vision === 'obscurite' ? 1 : 0.86})`
-        s.fillRect(0, 0, W, H)
-        s.globalCompositeOperation = 'destination-out'
-        for (const l of lightSources(map, tokens)) {
-          const cx = (l.x + 0.5) * CELL, cy = (l.y + 0.5) * CELL, r = (l.radius + 0.5) * CELL
-          const g = s.createRadialGradient(cx, cy, r * 0.55, cx, cy, r)
-          g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)')
-          s.fillStyle = g
-          s.beginPath(); s.arc(cx, cy, r, 0, Math.PI * 2); s.fill()
-        }
-        s.globalCompositeOperation = 'source-over'
-      }
-      if (map.fog) {
-        s.fillStyle = isMj ? 'rgba(10,14,22,.4)' : '#05070b'
-        for (let i = 0; i < map.revealed.length; i++)
-          if (map.revealed[i] !== '1') s.fillRect((i % map.cols) * CELL - 0.5, Math.floor(i / map.cols) * CELL - 0.5, CELL + 1, CELL + 1)
-      }
-      ctx.setTransform(1, 0, 0, 1, 0, 0)
-      ctx.drawImage(sh, 0, 0)
-      place(ctx)
+    if (shade) {
+      ctx.imageSmoothingEnabled = true // masque étiré et lissé : bord doux
+      // déborde d'un demi-échantillon (centres de la marge) : le bord anticrénelé de l'image ne fuit pas
+      const m = CELL / SHADE_K / 2
+      ctx.drawImage(shade, 0.5, 0.5, shade.width - 1, shade.height - 1, -m, -m, W + 2 * m, H + 2 * m)
     }
     // les personnages se dessinent par-dessus l'obscurité et le brouillard : un joueur voit toujours son groupe
     for (const t of shown) if (t.playerId) drawToken(t, false)
@@ -223,7 +201,6 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
 
   return (
     <>
-      <canvas ref={shade} className="hidden" />
       <canvas
         ref={canvas}
         className={`absolute inset-0 w-full h-full touch-none ${tool.kind === 'move' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'}`}

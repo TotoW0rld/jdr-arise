@@ -2,8 +2,12 @@ import { VISION, type MapDef, type Token } from './types'
 
 export const newRevealed = (cols: number, rows: number, on: boolean) => (on ? '1' : '0').repeat(cols * rows)
 
+export type Light = { x: number; y: number; radius: number }
+/** Largeur (en cases) du dégradé au bord d'une lumière, centré sur son rayon. */
+export const LIGHT_EDGE = 1.5
+
 /** Sources de lumière/vision de la carte : torches posées, tokens porteurs, et vision propre des joueurs. */
-export function lightSources(map: MapDef, tokens: Token[]) {
+export function lightSources(map: MapDef, tokens: Token[]): Light[] {
   const base = VISION[map.vision].radius
   return [
     ...map.lights,
@@ -13,11 +17,17 @@ export function lightSources(map: MapDef, tokens: Token[]) {
 }
 
 /**
- * Une case est-elle visible par les joueurs ? (vision partagée par le groupe)
+ * Lumière 0..1 au point (x, y) (coordonnées de case, centre de la case = entier) : la plus forte des sources.
+ * 1 jusqu'à `rayon − LIGHT_EDGE/2`, 0,5 pile au rayon, 0 à `rayon + LIGHT_EDGE/2`.
+ */
+export const lightAt = (sources: Light[], x: number, y: number) =>
+  sources.reduce((m, l) => Math.max(m, Math.min(1, 0.5 + (l.radius - Math.hypot(l.x - x, l.y - y)) / LIGHT_EDGE)), 0)
+
+/**
+ * Une case est-elle visible par les joueurs ? (vision partagée par le groupe) Case révélée et lumière ≥ 0,5 (dans un rayon).
  * shortcut: pas de murs ni de ligne de vue, seule la distance compte ; ajouter un tracé de murs si besoin.
  */
 export function isVisible(map: MapDef, tokens: Token[], x: number, y: number): boolean {
   if (map.fog && map.revealed[y * map.cols + x] !== '1') return false
-  if (map.vision === 'jour') return true
-  return lightSources(map, tokens).some(l => Math.hypot(l.x - x, l.y - y) <= l.radius)
+  return map.vision === 'jour' || lightAt(lightSources(map, tokens), x, y) >= 0.5
 }

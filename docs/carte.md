@@ -9,9 +9,12 @@ Code : `src/ui/map.ts` (commun), `src/ui/Map2D.tsx`, `src/ui/Map3D.tsx`, `src/ui
 ## Vision (`vision.ts`)
 
 - `VISION` (`types.ts`) : `jour` rayon ∞ · `penombre` 6 cases · `obscurite` 1,5 case ; `ambient` = lumière 3D. `TORCH_RADIUS` = 5.
-- `lightSources(map, tokens)` : torches fixes + tokens porteurs de torche + vision propre de chaque joueur.
-- `isVisible(map, tokens, x, y)` : case révélée (si brouillard) ET dans le rayon d'une source. Vision partagée par le groupe.
-- Monstre non visible → non dessiné pour les joueurs. Le MJ voit tout, avec obscurité/brouillard semi-transparents.
+- `lightSources(map, tokens)` : torches fixes + tokens porteurs de torche + vision propre de chaque joueur (`Light {x, y, radius}`).
+- `lightAt(sources, x, y)` : lumière 0..1 en un point (coordonnées de case, centre = entier), la plus forte des sources : 1 jusqu'à `rayon − LIGHT_EDGE/2`, 0,5 pile au rayon, 0 à `rayon + LIGHT_EDGE/2` (`LIGHT_EDGE` = 1,5 case). Testée dans `game.test.ts`.
+- `isVisible(map, tokens, x, y)` : case révélée (si brouillard) ET (plein jour OU `lightAt` ≥ 0,5, c.-à-d. dans le rayon d'une source). Vision partagée par le groupe. Seule source de vérité : le masque d'obscurité et le filtre des monstres/décor en dérivent.
+- Pas de mémoire : ce qui sort de la lumière redevient noir (sol, décor, monstres).
+- Monstre non visible → non dessiné pour les joueurs (ni pion, ni étiquette, ni jauge). Le MJ voit tout, avec obscurité/brouillard semi-transparents.
+- Masque commun 2D/3D `shadeCanvas(map, tokens, isMj)` (`map.ts`) : canvas de `SHADE_K` (4) échantillons par côté de case, plus une marge d'un échantillon tout autour (hors carte = caché), couleur du fond `#05070b`, alpha = caché. Joueur : obscurité = `1 − lightAt` (noir complet hors lumière, en pénombre comme en grotte), brouillard = opaque. MJ : obscurité × 0,35, brouillard 0,4, combinés `1 − (1 − a)(1 − b)`. `null` en plein jour sans brouillard. Lissé à l'affichage : bord doux, y compris au bord du brouillard (¼ de case).
 
 ## Commun (`map.ts`)
 
@@ -22,7 +25,7 @@ Code : `src/ui/map.ts` (commun), `src/ui/Map2D.tsx`, `src/ui/Map3D.tsx`, `src/ui
 ## 2D (`Map2D.tsx`)
 
 - Canvas, case = 48 px, vue (zoom molette, déplacement par glisser le fond) cadrée entre la barre du haut et le HUD.
-- Ordre de dessin : image → grille → décor → torches → monstres → calque obscurité + brouillard (canvas caché, `destination-out` en dégradés radiaux) → tokens joueurs → anneaux tour actif / sélection.
+- Ordre de dessin : image → grille → décor → torches → monstres → masque `shadeCanvas` (mémorisé par `useMemo`, étiré sur la carte avec lissage, débordant d'un demi-échantillon pour couvrir le bord anticrénelé de l'image et de la grille) → tokens joueurs → anneaux tour actif / sélection.
 - Glisser un token (pointer events, souris + tactile) : MJ = tous (outil `move`), joueur = le sien ; aperçu local, un seul `moveToken` au relâchement. Pinceau brouillard ou décor (outil `fog` / `prop`) : glisser, Maj = 3×3, n'envoie que les nouvelles cases.
 - Décor (`PROP_ICON`) : petite forme vue du dessus par type, dessinée au canvas dans la case, plus un liseré or de couvert (pointillé = partiel, plein = total, aucun liseré si couvert `'aucun'`). Eau = aplat bleu semi-transparent pleine case (les cases voisines se fondent) ; tronc = bûche en diagonale ; buisson = disque vert et taches rouges. `size` > 1 : icône et liseré à l'échelle du bloc (`size` × `size` cases), centrés sur la case d'ancrage, traits d'épaisseur constante. Sous le calque obscurité/brouillard : semi-transparent pour le MJ.
 - Mode scène : l'image est dessinée telle quelle, grille presque invisible (alpha 0,03). Brouillard, obscurité et décor marchent comme en mode grille.
@@ -36,8 +39,8 @@ Code : `src/ui/map.ts` (commun), `src/ui/Map2D.tsx`, `src/ui/Map3D.tsx`, `src/ui
 - Décor (`Props3D`, `Decor3D.tsx`) : modèles faits en code, géométries et matériaux partagés (créés une fois au chargement du module) — arbre (tronc + 2 feuillages), rocher (dodécaèdre déformé), muret (pierres basses, orienté selon ses voisins muret), caisses (3 boîtes), mur (bloc 1 × 1,8 × 1), colonne (base, fût, chapiteau), tronc (3 cylindres couchés), buisson (sphères basses, verte + rouges), eau (dalle bleue semi-transparente pleine case à 0,015 au-dessus du sol, sans ombre ni rotation : les cases voisines se raccordent sans joint). Rotation stable par case pour les éléments ronds. `size` > 1 : le groupe de l'élément est mis à l'échelle `size`, centré sur sa case d'ancrage (arbre 3×3 de la détection ancré sur la case centrale du bloc : il couvre exactement le bloc), ombre portée comprise. Pas de clic sur le décor (`raycast` vide). À chaque image (`useFrame`), un élément dont un des trois points de son axe (20 %, 50 %, 85 % de sa hauteur) est à moins de 0,6 case (× `size`, hauteur × `size` aussi) du segment caméra → pion passe sur une variante semi-transparente de son matériau (en cache). L'eau (`h = 0` dans `MODELS`) n'est jamais estompée.
 - Pinceau décor : appui sur le sol avec l'outil `prop` (MJ), puis glisser ; réutilise le plan invisible du glisser de pion. Maj = 3×3. Tant que l'outil décor est actif, glisser sur la carte peint : la caméra se tourne en glissant hors de la carte.
 - Mode scène (`map.mode === 'scene'`) : le sol devient uni sombre (`#1a1f29`, grille à 0,04), l'image est une toile verticale (1,5 × la largeur de la carte, proportions de l'image) dressée derrière la ligne 0. Caméra face au décor : azimut ±45°, inclinaison 36°–84°, distance bornée, pas de panoramique. Le `Canvas` est recréé au changement de mode (caméra replacée). Brouillard, obscurité et décor restent actifs (comportement le plus simple : rien de spécial au mode scène).
-- Lumière : `ambientLight` selon `VISION.ambient` (plancher pour le MJ), `pointLight` par source en pénombre/obscurité.
-- Brouillard : `DataTexture` cols×rows (lignes inversées), `NearestFilter`.
+- Lumière : `ambientLight` selon `VISION.ambient` (plancher pour le MJ), `pointLight` par source en pénombre/obscurité. L'éclairage ne fait que l'ambiance : ce qui est caché l'est par le masque.
+- Obscurité + brouillard : le même `shadeCanvas` qu'en 2D, en `CanvasTexture` (sRGB, marge recadrée par `repeat`/`offset`) sur un plan à 0,03 au-dessus du sol, `toneMapped={false}` pour avoir exactement la teinte du fond. Couvre sol, image, grille et eau ; décor et monstres hors lumière ne sont pas rendus (`shownProps`, `isVisible`).
 - Déplacement : glisser un token (mêmes droits qu'en 2D ; pendant le glisser, un plan invisible géant reçoit move/up, case = intersection du rayon avec le plan y=0, `OrbitControls` désactivés pendant le glisser, aperçu local, un seul `moveToken` au relâchement), ou cliquer un token puis une case (un glisser de caméra ne déplace pas).
 
 ## Carte d'exemple (`sampleMap.ts`)

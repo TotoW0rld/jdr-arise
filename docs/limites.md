@@ -15,6 +15,7 @@ Recenser ici chaque `// shortcut:` du code (chercher `grep -rn "shortcut:" src`)
 | `src/net/session.ts` (réception `asset`) | Pas de quota de figurines : un joueur peut envoyer autant de `.glb` de 5 Mo qu'il veut (mémoire de l'hôte, sauvegarde si référencées) | Si un joueur en abuse |
 | `src/ui/autoDecor.ts` `detectDecor` | Détection du décor approximative, par couleurs seulement (pas de formes) : planches rouges prises pour des buissons, gravier pour des rochers, etc. Le MJ corrige au pinceau | Si les cartes importées sont très variées (seuils par carte, ou vraie reconnaissance de formes) |
 | `src/ui/Decor3D.tsx` `Props3D` | Un mesh par pièce de décor (pas d'`InstancedMesh`) | Si une carte dépasse quelques centaines d'éléments de décor |
+| `src/ui/Map3D.tsx` (toile du mode scène) | En mode scène, la toile de fond verticale n'est pas couverte par le masque d'obscurité : seul l'éclairage l'assombrit | Si le mode scène sert en pénombre/grotte (masquer ou noircir la toile pour les joueurs) |
 
 ## Autres limites
 

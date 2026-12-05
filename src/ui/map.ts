@@ -1,6 +1,6 @@
 import { fitSize, tokenHp, type Action } from '../game/reducer'
 import { CLASSES, type GameState, type MapDef, type Player, type PropKind, type Token } from '../game/types'
-import { isVisible } from '../game/vision'
+import { isVisible, lightAt, lightSources } from '../game/vision'
 
 export type MonsterDraft = { name: string; hp: number; init: number; xp: number; atk: string; model?: string }
 /** Outil carte du MJ (les joueurs sont toujours en 'move'). */
@@ -51,3 +51,30 @@ export const brushAction = (tool: Tool, cells: number[]): Action | null =>
 export const shownProps = (map: MapDef, tokens: Token[], isMj: boolean) =>
   (map.props ?? []).filter(p => isMj || isVisible(map, tokens, p.x, p.y))
     .map(p => (p.size ? { ...p, size: fitSize(p.x, p.y, p.size, map.cols, map.rows) } : p))
+
+/** Échantillons d'obscurité par côté de case (le masque est lissé à l'affichage : bord doux). */
+export const SHADE_K = 4
+/**
+ * Masque obscurité + brouillard commun à la 2D et à la 3D : un canvas (cols·K + 2) × (rows·K + 2), couleur du fond, alpha = ce qui est caché.
+ * Une marge d'un échantillon tout autour (hors carte = caché) évite que le lissage laisse fuir le bord : l'afficher en recadrant cette marge.
+ * Joueur : noir hors lumière (`lightAt`) et sur le brouillard. MJ : semi-transparent (0,35 obscurité, 0,4 brouillard).
+ * null en plein jour sans brouillard.
+ */
+export function shadeCanvas(map: MapDef, tokens: Token[], isMj: boolean): HTMLCanvasElement | null {
+  const dark = map.vision === 'jour' ? 0 : isMj ? 0.35 : 1, fog = isMj ? 0.4 : 1
+  if (!dark && !map.fog) return null
+  const K = SHADE_K, w = map.cols * K + 2, h = map.rows * K + 2
+  const sources = lightSources(map, tokens)
+  const cv = document.createElement('canvas')
+  cv.width = w; cv.height = h
+  const c = cv.getContext('2d')!, img = c.createImageData(w, h)
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const x = Math.floor((i - 1) / K), y = Math.floor((j - 1) / K) // case de l'échantillon (marge : hors carte)
+    const d = dark && dark * (1 - lightAt(sources, (i - 0.5) / K - 0.5, (j - 0.5) / K - 0.5))
+    const out = x < 0 || y < 0 || x >= map.cols || y >= map.rows
+    const f = map.fog && (out || map.revealed[y * map.cols + x] !== '1') ? fog : 0
+    img.data.set([5, 7, 11, Math.round(255 * (1 - (1 - d) * (1 - f)))], (j * w + i) * 4)
+  }
+  c.putImageData(img, 0, 0)
+  return cv
+}
