@@ -19,7 +19,7 @@ const Field = ({ label, children, className = '' }: { label: string; children: R
   <label className={`block ${className}`}><span className="label">{label}</span>{children}</label>
 )
 
-const TILE_CATS: [TileCat, string][] = [['medieval', 'Médiéval'], ['village', 'Village'], ['nature', 'Nature'], ['chateau', 'Château'], ['donjon', 'Donjon']]
+const TILE_CATS: [TileCat, string][] = [['medieval', 'Médiéval'], ['sauvage', 'Nature'], ['village', 'Village'], ['nature', 'Nature simple'], ['chateau', 'Château'], ['donjon', 'Donjon']]
 const COVER_MARK = { aucun: '', partiel: ' ◐', total: ' ●' }
 /** Quart de tour suivant de l'objet en main (si son modèle se tourne). */
 const rotated = (t: Tool): Tool => (t.kind === 'object' && TILE[t.id]?.rot ? { ...t, rot: (t.rot + 1) % 4 } : t)
@@ -216,7 +216,7 @@ function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool
       {tuiles && (
         <div>
           <div className="label mb-1">Palette</div>
-          <div className="grid grid-cols-5 gap-px" role="tablist" aria-label="Catégorie de tuiles">
+          <div className="grid grid-cols-3 gap-px" role="tablist" aria-label="Catégorie de tuiles">
             {TILE_CATS.map(([c, l]) => <Btn key={c} role="tab" aria-selected={cat === c} on={cat === c} className="px-0! text-[11px]!" onClick={() => setCat(c)}>{l}</Btn>)}
           </div>
           {(['sol', 'objet'] as const).map(kind => (

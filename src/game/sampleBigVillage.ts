@@ -170,6 +170,18 @@ export function sampleBigVillage(): { name: string; cols: number; rows: number; 
     { x: 15, y: 56, id: 'm-mannequin', rot: 0 }, { x: 12, y: 71, id: 'm-mannequin', rot: 0 }, // épouvantails
     { x: 30, y: 52, id: 'n-chene', rot: 0 }, { x: 31, y: 79, id: 'n-arbre', rot: 0 }, { x: 0, y: 64, id: 'n-chene', rot: 0 },
   )
+  // cultures sur les sillons (non bloquantes, une case = un objet) : parcelles de 14 × 2 cases (bande de 2 sillons, moitié ouest
+  // puis est), blé majoritaire ; b blé, c choux, v vigne, h chaume, l labour nu. Variante et rotation tirées de la position (pas
+  // du PRNG : le reste de la carte ne bouge pas). Vigne à rot 0 ou 2 : rangs le long des sillons.
+  const CROP: Record<string, string[]> = { b: ['m-ble-1', 'm-ble-2', 'm-ble-3'], c: ['m-choux-1', 'm-choux-2'], v: ['m-vigne-1', 'm-vigne-2', 'm-vigne-3'], h: ['m-chaume-1', 'm-chaume-2'], l: [] }
+  const PLOTS = ['bb', 'cb', 'bh', 'vb', 'vb', 'bc', 'bl']
+  const used = new Set(objects.map(o => `${o.x},${o.y}`)) // épouvantails
+  ;[53, 56, 59, 66, 69, 72, 75].forEach((y0, i) => {
+    for (let y = y0; y <= y0 + 1; y++) for (let x = 2; x <= 29; x++) {
+      const kind = PLOTS[i][x < 16 ? 0 : 1], ids = CROP[kind], h = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0
+      if (ids.length && !used.has(`${x},${y}`)) objects.push({ x, y, id: ids[h % ids.length], rot: kind === 'v' ? 2 * ((h >> 4) & 1) : (h >> 4) & 3 })
+    }
+  })
 
   // Végétation réaliste (Quaternius, 1 case = 1 m) : les arbres et rochers Kenney posés à la main ci-dessus sont remplacés, variante
   // choisie par la position (déterministe). Arbres lourds (tordus 9–10 k triangles, mort 6 k) : quelques exemplaires choisis à la main.

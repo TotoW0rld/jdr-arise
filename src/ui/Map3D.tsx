@@ -13,6 +13,8 @@ import { Guard, Props3D, SHADE, SHADOW, fadePlane, shadePatch, shadowDirty } fro
 import { BIG_MAP } from './tiles2d'
 import { SHADE_K, TURN_COLOR, alphaCanvas, brushAction, brushCells, isBrush, objectFits, shadeAlpha, shownObjects, shownProps, tokenLook, visibleCells, type MapProps, type Stroke } from './map'
 import { Tiles3D, footprint } from './Tiles3D'
+import { Haze, Horizon3D, Sky3D } from './Horizon3D'
+import { skyFor } from './horizon'
 
 // Lumière hors de portée (`distance`) ou place vide du pool : three calcule quand même son BRDF (GGX) pour chaque fragment.
 // On le saute quand sa contribution est nulle (`visible` = couleur atténuée ≠ 0) : même image, nuit ~8 BRDF de moins loin des lampes.
@@ -40,7 +42,7 @@ function Label({ name, ratio, bar, color, y }: { name: string; ratio: number; ba
   useEffect(() => () => texture.dispose(), [texture])
   return (
     <sprite position={[0, y, 0]} scale={[2.8, 0.7, 1]} raycast={() => null}>
-      <spriteMaterial map={texture} transparent depthTest={false} />
+      <spriteMaterial map={texture} transparent depthTest={false} fog={false} />
     </sprite>
   )
 }
@@ -400,8 +402,11 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
       <Canvas key={`${map.id}:${scene}`} shadows dpr={big ? 1 : [1, 2]}
         camera={{ position: scene ? [0, span * 0.4, map.rows / 2 + span * 0.6] : [0, span * 0.75, span * 0.7], fov: 45, far: 500 }}
         onPointerMissed={() => select(null)}>
-        <color attach="background" args={['#05070b']} />
+        <color attach="background" args={[tuiles ? skyFor(map.vision, !isMj).fog : '#05070b']} />
         <ShadowOnDemand />
+        {/* tuiles : ciel (fond, n'éclaire rien) et brume qui commence au coin de carte le plus éloigné de la caméra (carte entière nette) */}
+        {tuiles && <Sky3D vision={map.vision} player={!isMj} sun={SUN_TUILES} />}
+        {tuiles && <Haze vision={map.vision} player={!isMj} cols={map.cols} rows={map.rows} />}
         {tuiles && <Ambiance env={ambient * 0.22} />}
         {/* tuiles : ambiante basse (l'environnement fait le remplissage), soleil chaud plus bas (~36°), ombres plus longues et douces (2048², radius 4) */}
         <ambientLight intensity={ambient * (tuiles ? 0.12 : 1.6)} />
@@ -455,6 +460,9 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
               <meshStandardMaterial map={texture} roughness={1} />
             </mesh>
           )}
+          {/* horizon décoratif autour de la carte : MJ toujours, joueur de jour seulement (de nuit, tout hors lumière est noir) */}
+          {/* shortcut: joueur de jour avec zones/brouillard : l'horizon (et l'eau du bord) se voit au-delà des zones cachées, à masquer si ça gâche la découverte */}
+          {tuiles && (isMj || map.vision === 'jour') && <Guard fallback={null}><Suspense fallback={null}><Horizon3D map={map} sun={SUN_TUILES} light={ambient} /></Suspense></Guard>}
           {tuiles && (
             <Tiles3D tiles={map.tiles ?? []} cols={map.cols} objects={objects} pawns={shown.map(t => (drag?.id === t.id ? drag : t))}
               ghost={ghost && { ...ghost, ok: objectFits(map, ghost) }} preload={preload} />
@@ -468,7 +476,7 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
             <mesh rotation-x={-Math.PI / 2} position={[map.cols / 2, tuiles ? 0.08 : 0.03, map.rows / 2]} raycast={() => null}>
               {/* plan agrandi de la marge du masque (1 échantillon = 1/SHADE_K case de chaque côté, opaque) : le bord de la carte ne fuit pas */}
               <planeGeometry args={[map.cols + 2 / SHADE_K, map.rows + 2 / SHADE_K]} />
-              <meshBasicMaterial map={fog} transparent depthWrite={false} toneMapped={false} onBeforeCompile={fadePlane} />
+              <meshBasicMaterial map={fog} transparent depthWrite={false} toneMapped={false} fog={false} onBeforeCompile={fadePlane} />
             </mesh>
           )}
 
@@ -546,8 +554,8 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
           })}
         </group>
       </Canvas>
-      {/* tuiles : vignettage léger (voile CSS, pas de post-traitement), sous le HUD */}
-      {tuiles && <div className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(ellipse at center, transparent 45%, rgba(5,7,11,.65) 100%)' }} />}
+      {/* tuiles, nuit seulement : vignettage léger (voile CSS, pas de post-traitement), sous le HUD ; de jour il assombrissait le ciel */}
+      {tuiles && map.vision !== 'jour' && <div className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(ellipse at center, transparent 45%, rgba(5,7,11,.65) 100%)' }} />}
     </div>
   )
 }

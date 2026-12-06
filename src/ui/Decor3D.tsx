@@ -72,6 +72,8 @@ const MODELS: Record<PropKind, { h: number; pieces: Piece[] }> = {
  */
 // `shadeSat` : saturation du décor (1 = inchangé ; < 1 en tuiles : teinte terne et légèrement chaude, pions et étiquettes non patchés restent vifs)
 // `shadePrev` / `shadeMix` : fondu au déblocage d'une zone (alpha = mix(ancien masque, masque, shadeMix), voir UnlockFade dans Map3D)
+// define `NO_SHADE` (horizon, Horizon3D.tsx) : désaturation seule, pas de masque (hors carte, la texture étirée ferait des traînées)
+// Brume (`scene.fog`) : appliquée par three APRÈS ce mélange (fog_fragment suit colorspace_fragment) : le caché lointain se fond dans la brume
 export const SHADE = {
   shadeMap: { value: null as THREE.Texture | null }, shadeBox: { value: new THREE.Vector4() }, shadeOn: { value: 0 }, shadeSat: { value: 1 },
   shadePrev: { value: null as THREE.Texture | null }, shadeMix: { value: 1 },
@@ -88,13 +90,15 @@ export function shadePatch(s: { uniforms: Record<string, THREE.IUniform>; vertex
   s.fragmentShader = 'uniform sampler2D shadeMap;\nuniform sampler2D shadePrev;\nuniform float shadeMix;\nuniform vec4 shadeBox;\nuniform float shadeOn;\nuniform float shadeSat;\nvarying vec2 vShadeXZ;\n'
     + s.fragmentShader.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>
     gl_FragColor.rgb = mix(vec3(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114))) * vec3(1.06, 1.0, 0.88), gl_FragColor.rgb, shadeSat);
+    #ifndef NO_SHADE
     if (shadeOn > 0.5) {
       vec2 shadeUv = (vShadeXZ - shadeBox.xy) / shadeBox.zw;
       vec2 shadeT = vec2(shadeUv.x, 1.0 - shadeUv.y);
       vec4 shadeC = texture2D(shadeMap, shadeT);
       float shadeA = mix(texture2D(shadePrev, shadeT).a, shadeC.a, shadeMix);
       gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(shadeC.rgb, 1.0)).rgb, shadeA);
-    }`)
+    }
+    #endif`)
 }
 /** Plan du masque (MJ, `meshBasicMaterial map`) : même fondu au déblocage que `shadePatch`. */
 export function fadePlane(s: { uniforms: Record<string, THREE.IUniform>; fragmentShader: string }) {

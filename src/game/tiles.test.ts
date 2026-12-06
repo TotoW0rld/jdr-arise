@@ -8,7 +8,7 @@ import { blockedCells, cleanObjects } from './reducer'
 import { zoneGrid } from './vision'
 import type { MapDef } from './types'
 
-const PREFIX = { village: 'v-', nature: 'n-', chateau: 'c-', donjon: 'd-', medieval: 'm-' } as const
+const PREFIX = { village: 'v-', nature: 'n-', chateau: 'c-', donjon: 'd-', medieval: 'm-', sauvage: 'm-' } as const
 
 describe('catalogue des tuiles', () => {
   it('a des ids uniques', () => {
@@ -20,12 +20,14 @@ describe('catalogue des tuiles', () => {
     const present = new Set(Object.keys(import.meta.glob(['/public/kenney/**/*.glb', '/public/medieval/*.glb', '/public/nature/*.glb']))) // clés '/public/…', fichiers jamais chargés
     const missing = TILES.filter(t => !present.has(`/public/${t.file}`))
     expect(missing.map(t => t.file)).toEqual([])
+    const sprites = new Set(Object.keys(import.meta.glob('/public/sprites/*.webp'))) // sprite 2D de chaque entrée (npm run sprites)
+    expect(TILES.filter(t => !sprites.has(`/public/sprites/${t.id}.webp`)).map(t => t.id)).toEqual([])
   })
 
   it('a des champs valides', () => {
     for (const t of TILES) {
       expect(t.id.startsWith(PREFIX[t.cat]), t.id).toBe(true)
-      expect(t.file, t.id).toMatch(t.cat === 'medieval' ? /^(medieval|nature)\/[a-z0-9-]+\.glb$/ : /^kenney\/[a-z-]+\/[\w-]+\.glb$/)
+      expect(t.file, t.id).toMatch(t.cat === 'medieval' ? /^medieval\/[a-z0-9-]+\.glb$/ : t.cat === 'sauvage' ? /^nature\/[a-z0-9-]+\.glb$/ : /^kenney\/[a-z-]+\/[\w-]+\.glb$/)
       expect(t.label.trim(), t.id).not.toBe('')
       expect(['sol', 'objet']).toContain(t.kind)
       expect(['aucun', 'partiel', 'total']).toContain(t.cover)
@@ -49,6 +51,7 @@ describe('catalogue des tuiles', () => {
     for (const id of ['m-feuillu-1', 'm-pin-2', 'm-arbre-tordu-1', 'm-arbre-mort', 'm-rocher-1', 'm-rocher-4']) expect(TILE[id].solid, id).toBe(true)
     for (const id of ['m-feuillu-1', 'm-pin-3']) expect([TILE[id].w, TILE[id].d], id).toEqual([1, 1])
     for (const id of ['m-buisson', 'm-touffe-courte', 'm-fougere', 'm-caillou-1', 'm-dalles-chemin', 'm-bord-herbe-1', 'm-massif-fleurs-1', 'm-eboulis-1']) expect(TILE[id].solid, id).toBeUndefined()
+    for (const id of ['m-ble-1', 'm-choux-1', 'm-vigne-1', 'm-chaume-1']) expect(TILE[id].solid, id).toBeUndefined() // cultures : franchissables
     for (const id of ['m-bougie', 'm-chandelier', 'm-lustre', 'm-lanterne-murale', 'm-cheminee']) expect(TILE[id].light, id).toBeGreaterThan(0)
   })
 
@@ -99,8 +102,8 @@ describe('sampleBigVillage (grand village en zones)', () => {
     expect(area).toBe(v.cols * v.rows) // couverture complète + même aire = aucun chevauchement
   })
 
-  it('reste sous les budgets (1500 objets, 60 lumières)', () => {
-    expect(v.objects.length).toBeLessThanOrEqual(1500)
+  it('reste sous les budgets (1600 objets, 60 lumières)', () => {
+    expect(v.objects.length).toBeLessThanOrEqual(1600) // dont ~360 cultures (192 à 448 triangles chacune)
     expect(v.objects.filter(o => TILE[o.id].light).length).toBeLessThanOrEqual(60)
   })
 
