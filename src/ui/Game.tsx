@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { viewFor } from '../game/reducer'
 import { rank, unlockedSkills } from '../game/rules'
-import { CLASSES, type GameState, type Skill } from '../game/types'
+import { CLASSES, MOVE_MODES, type GameState, type MoveMode, type Skill } from '../game/types'
 import { dispatch, leaveGame, type Session } from '../net/session'
 import { DiceTray } from './Dice3D'
 import { GmPanel } from './GmPanel'
-import { Hud } from './Hud'
+import { Hud, MoveBar } from './Hud'
 import { Btn, Modal, Win } from './kit'
 import type { Tool } from './map'
 import { Map2D } from './Map2D'
@@ -27,6 +27,23 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
   const [picking, setPicking] = useState(false)
   const [copied, setCopied] = useState(false)
   const [side, setSide] = useState(true)
+  const [moveMode, setMoveMode] = useState<MoveMode>(() => { const m = localStorage.getItem('arise.moveMode'); return m && Object.hasOwn(MOVE_MODES, m) ? m as MoveMode : 'marche' })
+  useEffect(() => localStorage.setItem('arise.moveMode', moveMode), [moveMode])
+  // Démo (dev seulement, éliminée du build) : piloter la partie depuis la console pour enregistrer une vidéo.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    Object.assign(window, { __game: { state: session.state, dispatch, select, setMoveMode } })
+  }, [session.state])
+  // touches 1/2/3 = Marche / Course / Marche silencieuse, sauf dans un champ ou avec un modificateur
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const m = (Object.keys(MOVE_MODES) as MoveMode[])[Number(e.key) - 1]
+      if (!m || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return
+      setMoveMode(m)
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [])
 
   // montée de niveau du perso local : comparé au rendu précédent (pas au chargement / à la reconnexion, Game se remonte)
   const c = me.character
@@ -57,7 +74,7 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
 
   return (
     <div className="h-full relative overflow-hidden" style={c ? ({ '--accent': CLASSES[c.classId].accent } as React.CSSProperties) : undefined}>
-      <MapView state={state} assets={session.assets} me={me} selected={selected} select={select} tool={tool} onCell={onCell} />
+      <MapView state={state} assets={session.assets} me={me} selected={selected} select={select} tool={tool} onCell={onCell} moveMode={moveMode} />
       <DiceTray log={state.log} />
 
       {/* calque d'interface : seuls les panneaux captent la souris, la carte reste jouable entre eux */}
@@ -103,7 +120,8 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
           )}
         </div>
 
-        {c && <Hud me={me} state={state} selected={selected} openSheet={setSheet} />}
+        {c ? <Hud me={me} state={state} selected={selected} openSheet={setSheet} moveMode={moveMode} setMoveMode={setMoveMode} />
+          : isMj && <Win className="self-end w-56 p-2"><MoveBar me={me} state={state} mode={moveMode} setMode={setMoveMode} /></Win>}
       </div>
 
       <Toasts log={state.log} muted={!!levelUp} />

@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { activeMap, activeTokenId, blockedCells } from '../game/reducer'
+import { activeMap, activeTokenId } from '../game/reducer'
 import { TILE } from '../game/tiles'
+import { reachable } from '../game/path'
 import { PROPS, VISION, type PropKind, type Token } from '../game/types'
-import { lightSources, lockedCells } from '../game/vision'
+import { lightSources, lockedCells, seenTokens } from '../game/vision'
 import { dispatch } from '../net/session'
 import { TURN_COLOR, SHADE_K, brushAction, brushCells, isBrush, objectFits, shadeCanvas, shownProps, tokenLook, visibleCells, type MapProps, type Stroke } from './map'
+import { PATH_BAD, PATH_COLOR, budgetOf, moverOf, planPath, prune, stepWalker, track, type Walker } from './walk'
 import { BIG_MAP, FOLLOW_CELLS, blockRes, blocksToDraw, mapBlocks, spritePlace, spriteUrl, toEvict, toPlace, type Block } from './tiles2d'
 
 const CELL = 48
@@ -100,7 +102,7 @@ const PROP_ICON: Record<PropKind, (c: CanvasRenderingContext2D) => void> = {
   },
 }
 
-export function Map2D({ state, assets, me, selected, select, tool, onCell }: MapProps) {
+export function Map2D({ state, assets, me, selected, select, tool, onCell, moveMode = 'marche' }: MapProps) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const view = useRef({ scale: 1, x: 0, y: 0 })
   const drag = useRef<Drag | null>(null)
@@ -108,6 +110,9 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
   const [img, setImg] = useState<HTMLImageElement | null>(null)
   const hover = useRef<{ x: number; y: number } | null>(null) // case sous le pointeur (fantôme de pose)
   const cache = useRef(new Map<string, { sig: string; cv: HTMLCanvasElement }>()) // canvas des blocs, clé `bloc@res`, ordre = récence
+  const walkers = useRef(new Map<string, Walker>()) // position affichée des pions (glissent case par case le long de Token.walk, walk.ts)
+  const frame = useRef(0) // image demandée pendant une marche (une seule à la fois)
+  const [aim, setAim] = useState<{ x: number; y: number } | null>(null) // case survolée : aperçu du clic-chemin
 
   const map = activeMap(state)
   const isMj = me.role === 'mj'
@@ -119,7 +124,21 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
   const lock = lockedCells(map) // en cache par carte
   // joueur : sans les objets ancrés dans une zone verrouillée (leur débord trahirait la zone) ; un bloc inchangé garde sa sig : pas reconstruit
   const blocks = useMemo(() => (tuiles ? mapBlocks(map, isMj ? null : lock) : null), [tuiles, map, isMj, lock])
-  const blocked = useMemo(() => blockedCells(map), [map])
+  // clic-chemin (moveAlong) : pion déplacé, PM s'il est limité (combat), chemin prévu vers la case survolée, cases atteignables
+  const mover = moverOf(tokens, me, selected, tool)
+  const budget = mover && budgetOf(state, mover, isMj)
+  // pions vus (MJ : tous) : seuls contournés par l'aperçu et le chemin envoyé, comme l'hôte ; seuls sélectionnables d'un clic
+  const seen = useMemo(() => seenTokens(map, state.tokens, me.id, isMj), [map, state.tokens, me.id, isMj])
+  // (mémos sur l'état entier : tout le reste en est dérivé)
+  const plan = useMemo(() => {
+    const m = activeMap(state), t = moverOf(state.tokens.filter(t => t.mapId === m.id), me, selected, tool)
+    return t && aim ? planPath(m, seen, t, aim, moveMode, me.role === 'mj', budgetOf(state, t, me.role === 'mj')) : undefined
+  }, [state, seen, me, selected, tool, aim, moveMode])
+  const reach = useMemo(() => {
+    const m = activeMap(state), t = moverOf(state.tokens.filter(t => t.mapId === m.id), me, selected, tool), isMj = me.role === 'mj'
+    const pm = t && budgetOf(state, t, isMj)
+    return t && pm ? reachable(m, seen, t, pm, { tokenId: t.id, isMj, mode: moveMode }) : null
+  }, [state, seen, me, selected, tool, moveMode])
   // grande carte en tuiles, côté joueur : vue centrée sur le groupe, qui le suit (comme Follow en 3D) ; le MJ voit toute la carte
   const follow = tuiles && !isMj && Math.max(map.cols, map.rows) > BIG_MAP
   const party = tokens.filter(t => t.playerId)
@@ -151,6 +170,7 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
   }, [map.id, map.cols, map.rows])
 
   // suit le groupe en douceur quand un pion bouge (le joueur zoome et déplace librement entre-temps)
+  // shortcut: vise la position d'état (arrivée) et non le pion qui glisse le long du chemin, suivre le marcheur si l'écart se voit
   useEffect(() => {
     if (!follow) return
     const cv = canvas.current!
@@ -265,17 +285,18 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
 
     const active = activeTokenId(state)
     const d = drag.current
+    // marche : position affichée = marcheur (synchronisé par Token.walk) ; redessine à chaque image tant qu'un pion marche
+    const now = performance.now() / 1000
+    let walking = false
+    for (const t of tokens) { track(walkers.current, t, now); walking = stepWalker(walkers.current.get(t.id)!, now) || walking }
+    prune(walkers.current, tokens)
+    if (walking) frame.current ||= requestAnimationFrame(() => { frame.current = 0; redraw() })
     const drawToken = (t: Token, overlay: boolean) => {
-      const at = d?.kind === 'token' && d.id === t.id ? d : t
+      const at = d?.kind === 'token' && d.id === t.id ? d : walkers.current.get(t.id) ?? t
       const cx = (at.x + 0.5) * CELL, cy = (at.y + 0.5) * CELL, r = CELL * 0.38
       const look = tokenLook(state, t)
       if (overlay) {
-        // anneaux dessinés par-dessus l'obscurité : case refusée par le moteur (joueur), tour actif et sélection
-        const i = at.y * map.cols + at.x
-        if (at !== t && !isMj && (blocked.has(i) || lock?.[i])) {
-          ctx.strokeStyle = 'rgba(255,59,59,.85)'; ctx.lineWidth = 6
-          ctx.beginPath(); ctx.arc(cx, cy, r + 4, 0, Math.PI * 2); ctx.stroke()
-        }
+        // anneaux dessinés par-dessus l'obscurité : tour actif et sélection
         if (t.id === active) {
           ctx.save()
           ctx.shadowColor = TURN_COLOR; ctx.shadowBlur = 18 * v.scale * dpr
@@ -314,9 +335,30 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
       const m = CELL / SHADE_K / 2
       ctx.drawImage(shade, 0.5, 0.5, shade.width - 1, shade.height - 1, -m, -m, W + 2 * m, H + 2 * m)
     }
+    // combat, pion du tour : cases atteignables avec ses PM (au-dessus du masque, comme en 3D)
+    if (reach) {
+      ctx.fillStyle = PATH_COLOR[moveMode]; ctx.globalAlpha = 0.2
+      for (const i of reach.keys()) ctx.fillRect((i % map.cols) * CELL + 2, Math.floor(i / map.cols) * CELL + 2, CELL - 4, CELL - 4)
+      ctx.globalAlpha = 1
+    }
     // les personnages se dessinent par-dessus l'obscurité et le brouillard : un joueur voit toujours son groupe
     for (const t of shown) if (t.playerId) drawToken(t, false)
     for (const t of shown) drawToken(t, true)
+
+    // aperçu du clic-chemin : pastilles (couleur du mode, rouge si refusé ; une seule rouge si impossible), coût / PM sur la dernière
+    if (plan && aim && !d) {
+      const pts = plan.path ?? [[aim.x, aim.y]]
+      ctx.fillStyle = plan.ok ? PATH_COLOR[moveMode] : PATH_BAD
+      for (let i = plan.path ? 1 : 0; i < pts.length; i++) {
+        ctx.beginPath(); ctx.arc((pts[i][0] + 0.5) * CELL, (pts[i][1] + 0.5) * CELL, CELL * (i === pts.length - 1 ? 0.2 : 0.12), 0, Math.PI * 2); ctx.fill()
+      }
+      if (plan.path && budget !== undefined) {
+        const [lx, ly] = pts[pts.length - 1], text = `${plan.cost} / ${budget} PM`
+        ctx.font = `600 ${CELL * 0.3}px Rajdhani, sans-serif`
+        ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.lineWidth = 4
+        ctx.strokeText(text, (lx + 0.5) * CELL, (ly - 0.1) * CELL); ctx.fillText(text, (lx + 0.5) * CELL, (ly - 0.1) * CELL)
+      }
+    }
 
     // fantôme de pose (MJ, outil object) : sprite semi-transparent, case rouge si le moteur refuserait
     const ghost = isMj && tool.kind === 'object' && hover.current && toPlace(tool, hover.current)
@@ -361,15 +403,19 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
             else if (cell) onCell(cell.x, cell.y)
             return
           }
-          const t = cell && shown.findLast(t => t.x === cell.x && t.y === cell.y)
+          const t = cell && seen.findLast(t => t.mapId === map.id && t.x === cell.x && t.y === cell.y) // pion non vu : comme une case vide
           if (!t) { drag.current = { kind: 'pan', moved: false }; return }
           select(t.id)
-          if (isMj || t.playerId === me.id) drag.current = { kind: 'token', id: t.id, x: t.x, y: t.y }
+          if (isMj) drag.current = { kind: 'token', id: t.id, x: t.x, y: t.y } // glisser = téléportation, MJ seulement ; un joueur clique une case
         }}
         onPointerMove={e => {
           if (isMj && tool.kind === 'object') {
             const c = cellAt(e)
             if (c?.x !== hover.current?.x || c?.y !== hover.current?.y) { hover.current = c; redraw() }
+          }
+          if (mover) {
+            const c = cellAt(e)
+            if (c?.x !== aim?.x || c?.y !== aim?.y) setAim(c)
           }
           const d = drag.current
           if (!d) return
@@ -378,17 +424,22 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
           else { const cell = cellAt(e); if (cell) Object.assign(d, cell) }
           redraw()
         }}
-        onPointerUp={() => {
+        onPointerUp={e => {
           const d = drag.current
           drag.current = null
-          if (d?.kind === 'pan' && !d.moved) select(null)
+          if (d?.kind === 'pan' && !d.moved) {
+            // clic franc sur une case : chemin du pion (envoyé seulement si l'hôte l'accepterait), sinon désélection
+            const c = cellAt(e), p = mover && c && planPath(map, seen, mover, c, moveMode, isMj, budget)
+            if (mover && p?.ok && p.path) dispatch({ type: 'moveAlong', tokenId: mover.id, path: p.path, mode: moveMode })
+            else select(null)
+          }
           if (d?.kind === 'token') {
             const t = tokens.find(t => t.id === d.id)
             if (t && (t.x !== d.x || t.y !== d.y)) dispatch({ type: 'moveToken', tokenId: d.id, x: d.x, y: d.y })
             redraw()
           }
         }}
-        onPointerLeave={() => { if (hover.current) { hover.current = null; redraw() } }}
+        onPointerLeave={() => { setAim(null); if (hover.current) { hover.current = null; redraw() } }}
         onWheel={e => {
           const rect = e.currentTarget.getBoundingClientRect(), v = view.current
           const scale = Math.min(4, Math.max(0.15, v.scale * Math.exp(-e.deltaY * 0.0015)))

@@ -1,6 +1,6 @@
 import { activeTokenId, tokenName } from '../game/reducer'
-import { actionBar, defense, maxHp, maxMp, mpRegen, power, rank, skillEffect, xpNeeded } from '../game/rules'
-import { CLASSES, type GameState, type Player, type Skill } from '../game/types'
+import { actionBar, defense, maxHp, maxMp, maxPm, mpRegen, PM_BASE, power, rank, skillEffect, xpNeeded } from '../game/rules'
+import { CLASSES, MOVE_MODES, type GameState, type MoveMode, type Player, type Skill } from '../game/types'
 import { dispatch } from '../net/session'
 import { Bar, Btn, Win } from './kit'
 
@@ -33,7 +33,42 @@ function SkillButton({ skill, mp, cd, onUse }: { skill: Skill; mp: number; cd: n
   )
 }
 
-export function Hud({ me, state, selected, openSheet }: { me: Player; state: GameState; selected: string | null; openSheet: (tab: 'profil' | 'competences' | 'inventaire') => void }) {
+const MODE_ICON: Record<MoveMode, string> = { marche: '🚶', course: '🏃', silence: '🤫' }
+const MODE_SHORT: Record<MoveMode, string> = { marche: 'Marche', course: 'Course', silence: 'Silence' }
+const MODE_TIP: Record<MoveMode, string> = {
+  marche: '1 PM par case en combat.',
+  course: 'Même coût que la marche (1 PM par case en combat).',
+  silence: 'Plus lente, accroupi. Le MJ est prévenu.',
+}
+
+/** Mode de déplacement (local au client, touches 1/2/3) et PM restants du token dont c'est le tour : le sien (joueur) ou n'importe lequel (MJ). */
+export function MoveBar({ me, state, mode, setMode }: { me: Player; state: GameState; mode: MoveMode; setMode: (m: MoveMode) => void }) {
+  const t = state.tokens.find(t => t.id === activeTokenId(state))
+  const pc = t?.playerId ? state.players[t.playerId]?.character : null
+  const max = pc ? maxPm(pc) : PM_BASE
+  const left = t && (me.role === 'mj' || t.playerId === me.id) ? state.combat?.pm?.[t.id] ?? max : null
+  return (
+    <div className="space-y-1">
+      <div className="flex justify-between items-baseline leading-none">
+        <span className="label">Déplacement</span>
+        {left !== null && t && (
+          <span className="font-mono text-sm" title={me.role === 'mj' ? `Points de mouvement de ${tokenName(state, t)}` : 'Points de mouvement restants ce tour'}>
+            <span className="label text-accent!">PM </span><span className={left ? '' : 'text-hp'}>{left}</span><span className="text-dim"> / {max}</span>
+          </span>
+        )}
+      </div>
+      <div className="grid grid-cols-3 gap-px" role="group" aria-label="Mode de déplacement">
+        {(Object.keys(MOVE_MODES) as MoveMode[]).map((m, i) => (
+          <Btn key={m} on={m === mode} aria-pressed={m === mode} aria-label={MOVE_MODES[m]} className="px-0! text-[11px]!" title={`${MOVE_MODES[m]} (touche ${i + 1}) : ${MODE_TIP[m]}`} onClick={() => setMode(m)}>
+            <span aria-hidden>{MODE_ICON[m]}</span> {MODE_SHORT[m]}
+          </Btn>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function Hud({ me, state, selected, openSheet, moveMode, setMoveMode }: { me: Player; state: GameState; selected: string | null; openSheet: (tab: 'profil' | 'competences' | 'inventaire') => void; moveMode: MoveMode; setMoveMode: (m: MoveMode) => void }) {
   const c = me.character!
   const def = CLASSES[c.classId]
   const r = rank(c.level)
@@ -89,6 +124,7 @@ export function Hud({ me, state, selected, openSheet }: { me: Player; state: Gam
       </Win>
 
       <Win className="shrink-0 p-2 grid grid-cols-2 gap-1.5 w-56">
+        <div className="col-span-2"><MoveBar me={me} state={state} mode={moveMode} setMode={setMoveMode} /></div>
         <Btn className="col-span-2 py-1.5" on={myTurn} disabled={!!state.combat && !myTurn} onClick={() => dispatch({ type: 'endTurn' })}>⏳ Fin du tour</Btn>
         <Btn onClick={() => openSheet('profil')}>Fiche</Btn>
         <Btn onClick={() => openSheet('inventaire')}>Inventaire</Btn>

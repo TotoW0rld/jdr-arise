@@ -65,7 +65,10 @@ export interface Token {
   id: string; mapId: string; x: number; y: number
   light: number // rayon de torche en cases, 0 = éteinte
   playerId?: string; monster?: Monster
+  walk?: { path: [number, number][]; mode: MoveMode; seq: number } // dernier déplacement par chemin (moveAlong), départ compris ; seq change à chaque chemin ; retiré par moveToken
 }
+export type MoveMode = 'marche' | 'course' | 'silence'
+export const MOVE_MODES: Record<MoveMode, string> = { marche: 'Marche', course: 'Course', silence: 'Marche silencieuse' }
 export type Vision = 'jour' | 'penombre' | 'obscurite'
 export const VISION: Record<Vision, { label: string; radius: number; ambient: number }> = {
   jour: { label: 'Plein jour', radius: Infinity, ambient: 1 },
@@ -103,10 +106,15 @@ export interface MapDef {
   zones?: MapZone[] // zones nommées (cartes faites main) ; absent ou vide = blocs automatiques de ZONE_BLOCK cases (vision.ts)
   unlocked?: Record<string, boolean> // id de zone → true débloquée (pour toujours), false fermée par le MJ (pas de déblocage à l'approche) ; absent = verrouillée
 }
-export interface Combat { order: { tokenId: string; init: number }[]; turn: number; round: number; xpPool: number }
+export interface Combat { order: { tokenId: string; init: number }[]; turn: number; round: number; xpPool: number
+  pm?: Record<string, number> // PM restants par tokenId, remis au max au début du tour du token
+}
+/** Animation de combat portée par une entrée de journal : tout le monde la voit en même temps que l'entrée. */
+export type Fx = 'spell' | 'attack' | 'punch' | 'hit' | 'interact'
 export interface LogEntry { id: number; kind: 'roll' | 'skill' | 'system' | 'mj' | 'hp'; text: string; to?: string; toast?: boolean
   dice?: { sides: number; values: number[]; mod: number; skin?: DiceSkin } // jet brut, pour l'animation des dés ; skin du lanceur (absent = classique)
-  hidden?: true // jet caché du MJ (toujours avec `to`)
+  hidden?: true // visible des MJ seulement (jet caché du MJ avec `to`, marche silencieuse sans `to`)
+  fx?: { tokenId: string; fx: Fx }[] // animations à jouer sur ces pions (useSkill, monsterAttack, dégâts, useItem)
 }
 export interface Step { id: string; text: string; done: boolean }
 

@@ -110,3 +110,8 @@ export function isVisible(map: MapDef, tokens: Token[], x: number, y: number): b
   if (lockedCells(map)?.[y * map.cols + x]) return false // zone pas encore explorée
   return map.vision === 'jour' || lightAt(lightSources(map, tokens), x, y) >= 0.5
 }
+
+/** Pions qu'une personne voit : MJ tous ; joueur ses propres pions + ceux de la carte dont la case est `isVisible`. */
+export function seenTokens(map: MapDef, tokens: Token[], playerId: string, isMj: boolean): Token[] {
+  return isMj ? tokens : tokens.filter(t => t.playerId === playerId || (t.mapId === map.id && isVisible(map, tokens, t.x, t.y)))
+}

@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- Rendu de contrôle des personnages (scripts/characters.mjs --shot <dossier>) : servi par le script, three du projet,
+     images renvoyées par POST /__shot, fin par POST /__done (« ok » ou l'erreur). -->
+<meta charset="utf-8">
+<body style="margin:0;background:#222">
+<script type="importmap">{ "imports": { "three": "/node_modules/three/build/three.module.js", "three/addons/": "/node_modules/three/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+const post = (url, body) => fetch(url, { method: 'POST', body })
+try {
+  const W = 1600, H = 900
+  const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+  r.setSize(W, H); r.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(r.domElement)
+  const env = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture
+  const loader = new GLTFLoader(), load = url => loader.loadAsync(url)
+  const A = await load('/public/characters/anims.glb'), clip = name => A.animations.find(a => a.name === name)
+  const scene = () => {
+    const s = new THREE.Scene(); s.background = new THREE.Color(0x1e2128); s.environment = env; s.environmentIntensity = 0.35
+    s.add(new THREE.HemisphereLight(0xdde6ff, 0x302820, 0.9))
+    const d = new THREE.DirectionalLight(0xfff0dd, 2); d.position.set(2, 4, 3); s.add(d)
+    s.add(new THREE.Mesh(new THREE.CircleGeometry(30, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x4a4640 })))
+    return s
+  }
+  // personnage posé : clip à l'instant t (mi-durée par défaut)
+  const pose = async (id, name, t, x = 0) => {
+    const g = await load(`/public/characters/${id}.glb`), m = new THREE.AnimationMixer(g.scene)
+    if (name) { m.clipAction(clip(name)).play(); m.setTime(t ?? clip(name).duration / 2) }
+    g.scene.position.x = x
+    return g.scene
+  }
+  const cam = (p, look, fov = 30, aspect = W / H) => { const c = new THREE.PerspectiveCamera(fov, aspect, 0.05, 60); c.position.set(...p); c.lookAt(...look); return c }
+  const snap = name => post('/__shot', JSON.stringify({ name, data: r.domElement.toDataURL('image/png') }))
+
+  // 1. les cinq, au repos (Idle), de face
+  const s1 = scene(), ids = ['mage', 'rodeur-h', 'rodeur-f', 'paysan-h', 'paysan-f']
+  for (const [i, id] of ids.entries()) s1.add(await pose(id, 'Idle_Loop', 1, (i - 2) * 0.9))
+  r.render(s1, cam([0, 1.3, 6.4], [0, 0.88, 0])); await snap('personnages.png')
+
+  // 2. le magicien : visage, 3/4 face, dos, marche (profil), sort
+  const views = [
+    ['Idle_Loop', 1, [0.25, 1.55, 0.85], [0, 1.5, 0], 22], ['Idle_Loop', 1, [1.4, 1.2, 2.6], [0, 0.88, 0], 40], ['Idle_Loop', 1, [-1.2, 1.3, -2.7], [0, 0.95, 0], 40],
+    ['Walk_Loop', null, [2.9, 1.1, 0.4], [0, 0.85, 0], 40], ['Spell_Simple_Shoot', null, [1.6, 1.3, 2.4], [0, 0.95, 0], 40],
+  ]
+  r.setScissorTest(true)
+  const cw = W / views.length
+  for (const [i, [name, t, p, look, fov]] of views.entries()) {
+    const s = scene(); s.add(await pose('mage', name, t))
+    r.setViewport(i * cw, 0, cw, H); r.setScissor(i * cw, 0, cw, H); r.render(s, cam(p, look, fov, cw / H))
+  }
+  await snap('mage.png')
+  await post('/__done', 'ok')
+} catch (e) { await post('/__done', String(e?.stack ?? e)) }
+</script>

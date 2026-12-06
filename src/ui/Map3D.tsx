@@ -1,19 +1,22 @@
-import { OrbitControls, useGLTF } from '@react-three/drei'
+import { OrbitControls } from '@react-three/drei'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
-import { activeMap, activeTokenId, blockedCells } from '../game/reducer'
+import { CHARACTERS, presetOf } from '../game/characters'
+import { activeMap, activeTokenId, tokenHp } from '../game/reducer'
 import { TILE } from '../game/tiles'
 import { VISION, type MapObject } from '../game/types'
-import { lightSources, lockedCells, mapZones, zoneAt, zoneNeighbors, type Light } from '../game/vision'
+import { lightSources, mapZones, seenTokens, zoneAt, zoneNeighbors, type Light } from '../game/vision'
 import { dispatch } from '../net/session'
 import { Guard, Props3D, SHADE, SHADOW, fadePlane, shadePatch, shadowDirty } from './Decor3D'
 import { BIG_MAP } from './tiles2d'
 import { SHADE_K, TURN_COLOR, alphaCanvas, brushAction, brushCells, isBrush, objectFits, shadeAlpha, shownObjects, shownProps, tokenLook, visibleCells, type MapProps, type Stroke } from './map'
 import { Tiles3D, footprint } from './Tiles3D'
 import { Haze, Horizon3D, Sky3D } from './Horizon3D'
+import { Figure, PathPreview, PawnMotion } from './Pawn3D'
+import { Motion } from './pawns'
+import { budgetOf, moverOf, planPath, tokenAt } from './walk'
 import { skyFor } from './horizon'
 
 // Lumière hors de portée (`distance`) ou place vide du pool : three calcule quand même son BRDF (GGX) pour chaque fragment.
@@ -45,38 +48,6 @@ function Label({ name, ratio, bar, color, y }: { name: string; ratio: number; ba
       <spriteMaterial map={texture} transparent depthTest={false} fog={false} />
     </sprite>
   )
-}
-
-/** Figurine clonée pour ce pion, mise à l'échelle (tient dans une case, 1,6 case de haut au plus), posée au sol et centrée. */
-function Figure({ url, dead, label }: { url: string; dead: boolean; label: (h: number) => ReactNode }) {
-  const { scene } = useGLTF(url)
-  const [obj, h, mats] = useMemo(() => {
-    const o = cloneSkinned(scene)
-    const mats: THREE.Material[] = []
-    o.traverse(m => {
-      if (!(m instanceof THREE.Mesh)) return
-      m.castShadow = true
-      // matériaux propres au pion (le cache useGLTF est partagé) pour l'estomper s'il est mort
-      m.material = (Array.isArray(m.material) ? m.material : [m.material]).map((x: THREE.Material) => {
-        const c = x.clone()
-        if (dead) Object.assign(c, { transparent: true, opacity: 0.35 })
-        mats.push(c)
-        return c
-      })
-      if (m.material.length === 1) m.material = m.material[0]
-    })
-    o.updateMatrixWorld(true)
-    const box = new THREE.Box3().setFromObject(o), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3())
-    const k = Math.min(0.85 / (Math.max(size.x, size.z) || 1), 1.6 / (size.y || 1))
-    const w = new THREE.Group()
-    w.add(o)
-    w.scale.setScalar(k)
-    w.position.set(-c.x * k, -box.min.y * k, -c.z * k)
-    return [w, size.y * k, mats] as const
-  }, [scene, dead])
-  useEffect(() => () => mats.forEach(m => m.dispose()), [mats])
-  useLayoutEffect(shadowDirty, [obj])
-  return <><primitive object={obj} />{label(h)}</>
 }
 
 /**
@@ -199,10 +170,11 @@ type Controls = { target: THREE.Vector3; update: () => void }
 const step = new THREE.Vector3()
 
 /**
- * Grande carte, côté joueur : la cible des contrôles suit `at` (barycentre des pions du groupe, coordonnées monde), en douceur ;
+ * Grande carte, côté joueur : la cible des contrôles suit `at` (barycentre des pions du groupe, coordonnées monde), en douceur,
+ * et pendant une marche le barycentre affiché (`m.at`, `PawnMotion`) ;
  * la caméra garde son décalage (le joueur tourne et zoome librement, un déplacement de pion recentre). Cadrage initial proche.
  */
-function Follow({ x, z }: { x: number; z: number }) {
+function Follow({ x, z, m, cols, rows }: { x: number; z: number; m: Motion; cols: number; rows: number }) {
   const camera = useThree(s => s.camera)
   const controls = useThree(s => s.controls) as unknown as Controls | null
   const goal = useRef<THREE.Vector3 | null>(null)
@@ -217,6 +189,7 @@ function Follow({ x, z }: { x: number; z: number }) {
     controls.update()
   }, [x, z, controls]) // pas au redimensionnement ni au zoom
   useFrame((_, dt) => {
+    if (m.partyMoving && controls) goal.current = (goal.current ?? new THREE.Vector3()).set(m.at.x - cols / 2, 0, m.at.z - rows / 2) // suit la marche affichée
     const g = goal.current
     if (!g || !controls) return
     step.copy(g).sub(controls.target).multiplyScalar(Math.min(1, dt * 4))
@@ -259,7 +232,7 @@ function SunFollow({ sun, dir, dist, res }: { sun: RefObject<THREE.DirectionalLi
 }
 
 // 1 case = 1 unité ; la case (x, y) a son centre en (x + .5, 0, y + .5) dans le groupe carte.
-export function Map3D({ state, assets, me, selected, select, tool, onCell }: MapProps) {
+export function Map3D({ state, assets, me, selected, select, tool, onCell, moveMode = 'marche' }: MapProps) {
   const map = activeMap(state)
   const isMj = me.role === 'mj'
   const tokens = state.tokens.filter(t => t.mapId === map.id)
@@ -342,7 +315,27 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
   const sunAt = tuiles ? [span * 1.3, span, span * 0.5] as const : [span, span * 2, span] as const
   const sunRes = tuiles ? 2048 : 1024
   const sun = useRef<THREE.DirectionalLight>(null)
-  const movable = tokens.find(t => t.id === selected && (isMj || t.playerId === me.id))
+  // clic-chemin (moveAlong) : pion déplacé, PM s'il est limité (combat) ; aperçu au survol dans PathPreview
+  const mover = moverOf(tokens, me, selected, tool)
+  const budget = mover && budgetOf(state, mover, isMj)
+  // pions vus (MJ : tous) : seuls contournés par l'aperçu et le chemin envoyé, comme la validation de l'hôte (un pion caché n'est pas trahi) ;
+  // cliquer la case d'un pion vu et affiché le sélectionne
+  const seen = seenTokens(map, state.tokens, me.id, isMj) // quelques pions : pas de mémo (le compilateur React le refuse ici)
+  // shortcut: pion vu (isVisible) mais d'une autre zone que celle affichée en 3D : contourné et sans aperçu sur sa case, ce qui l'indique, à filtrer comme `shown` si la 2D cache aussi les autres zones
+  const pickable = seen.filter(t => shown.includes(t))
+  // clic sur une case : pion vu → sélection ; sinon outil du MJ ou clic-chemin (envoyé seulement si l'hôte l'accepterait : chemin possible, PM suffisants)
+  const clickCell = (c: { x: number; y: number }) => {
+    const o = isMj && toPlace(c)
+    const t = !o && !(isMj && tool.kind !== 'move') && tokenAt(pickable, map.id, c)
+    if (o) dispatch({ type: 'placeObject', ...o })
+    else if (isMj && tool.kind === 'objectErase') dispatch({ type: 'removeObject', x: c.x, y: c.y })
+    else if (isMj && (tool.kind === 'light' || tool.kind === 'monster')) onCell(c.x, c.y)
+    else if (t) select(t.id)
+    else if (mover) {
+      const p = planPath(map, seen, mover, c, moveMode, isMj, budget)
+      if (p?.ok && p.path) dispatch({ type: 'moveAlong', tokenId: mover.id, path: p.path, mode: moveMode })
+    }
+  }
   // glisser un token : aperçu local, un seul moveToken au relâchement
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null)
   const [paint, setPaint] = useState<Stroke | null>(null) // pinceau : cases déjà peintes et dernière case pendant ce glisser
@@ -356,11 +349,12 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
     return { x: c.x - Math.floor((w - 1) / 2), y: c.y - Math.floor((d - 1) / 2), id: tool.id, rot: tool.rot }
   }
   const ghost = isMj && hover ? toPlace(hover) : null
-  // pion du tour actif affiché (position du glisser comprise) : place de la lumière du tour
-  const turnPawn = shown.find(t => t.id === active), turn = turnPawn && (drag?.id === turnPawn.id ? drag : turnPawn)
-  // case visée par le glisser refusée par le moteur (joueur seulement) : anneau rouge sous le pion
-  // (case infranchissable ou zone inexplorée)
-  const blockedDrop = !!drag && !isMj && (blockedCells(map).has(drag.y * map.cols + drag.x) || !!lockedCells(map)?.[drag.y * map.cols + drag.x])
+  // pion du tour actif affiché : la lumière du tour suit sa position affichée (PawnMotion)
+  const turn = shown.find(t => t.id === active)
+  // position affichée des pions : marcheurs synchronisés par Token.walk (walk.ts), un seul useFrame (PawnMotion)
+  const [m] = useState(() => new Motion())
+  const dead = new Set(tokens.filter(t => tokenHp(state, t)[0] <= 0).map(t => t.id)) // mort = état (Death01 figée), animations de combat : `state.log`
+  useLayoutEffect(() => m.sync(tokens, drag, turn?.id, party.map(t => t.id), dead, state.log))
   const brush = (c: { x: number; y: number } | null, big: boolean, stroke: Stroke) => {
     const a = brushAction(tool, brushCells(map, c, big, stroke))
     if (a) dispatch(a)
@@ -423,7 +417,9 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
           ? <OrbitControls makeDefault enabled={!drag && !paint} enablePan={false} minAzimuthAngle={-Math.PI / 4} maxAzimuthAngle={Math.PI / 4}
               minPolarAngle={Math.PI / 5} maxPolarAngle={Math.PI / 2.15} minDistance={3} maxDistance={span * 1.6} />
           : <OrbitControls makeDefault enabled={!drag && !paint} enableRotate={!placing} maxPolarAngle={Math.PI / 2.2} minDistance={3} maxDistance={span * 2.5} />}
-        {follow && <Follow x={partyAt('x', map.cols)} z={partyAt('y', map.rows)} />}
+        {import.meta.env.DEV && <DevCam />}
+        <PawnMotion m={m} />
+        {follow && <Follow x={partyAt('x', map.cols)} z={partyAt('y', map.rows)} m={m} cols={map.cols} rows={map.rows} />}
         <group position={[-map.cols / 2, 0, -map.rows / 2]}>
           {/* sol de base (reçoit tous les clics) ; en tuiles, sous l'eau du nature-kit (−0,05) et visible là où aucune tuile n'est peinte */}
           <mesh rotation-x={-Math.PI / 2} position={[map.cols / 2, tuiles ? -0.1 : 0, map.rows / 2]} receiveShadow
@@ -435,20 +431,17 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
               brush(cellOf(e.ray), e.nativeEvent.shiftKey, stroke)
             }}
             onPointerMove={e => {
+              if (mover && !drag) m.aim(cellOf(e.ray))
               if (tool.kind !== 'object') return
               const c = cellOf(e.ray)
               if (c?.x !== hover?.x || c?.y !== hover?.y) setHover(c)
             }}
-            onPointerOut={() => setHover(null)}
+            onPointerOut={() => { setHover(null); m.aim(null) }}
             onClick={e => {
               e.stopPropagation()
               const c = cellOf(e.ray)
               if (!c || brushing || e.delta >= 4) return // clic franc seulement, pas un glisser de caméra
-              const o = isMj && toPlace(c)
-              if (o) dispatch({ type: 'placeObject', ...o })
-              else if (isMj && tool.kind === 'objectErase') dispatch({ type: 'removeObject', x: c.x, y: c.y })
-              else if (isMj && (tool.kind === 'light' || tool.kind === 'monster')) onCell(c.x, c.y)
-              else if (movable) dispatch({ type: 'moveToken', tokenId: movable.id, x: c.x, y: c.y })
+              clickCell(c)
             }}>
             <planeGeometry args={[map.cols, map.rows]} />
             <meshStandardMaterial map={scene ? null : texture} color={texture && !scene ? '#ffffff' : scene ? '#1a1f29' : '#263043'} roughness={1} onBeforeCompile={shadePatch} />
@@ -504,7 +497,8 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
             </mesh>
           )}
           {/* lumière du tour actif : toujours montée (intensité 0 sans pion actif affiché) : nombre de lumières constant, pas de recompilation des shaders */}
-          <pointLight position={turn ? [turn.x + 0.5, 1.6, turn.y + 0.5] : [0, -5, 0]} color={TURN_COLOR} intensity={turn ? 6 : 0} distance={3.5} />
+          <pointLight ref={m.light} position={turn ? [turn.x + 0.5, 1.6, turn.y + 0.5] : [0, -5, 0]} color={TURN_COLOR} intensity={turn ? 6 : 0} distance={3.5} />
+          {mover && !drag && <PathPreview m={m} map={map} tokens={seen} mover={mover} isMj={isMj} mode={moveMode} budget={budget} y={tuiles ? 0.1 : 0.04} />}
           {shown.map(t => {
             const look = tokenLook(state, t)
             const h = t.monster ? 0.7 : 0.95
@@ -520,27 +514,25 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
               </>
             )
             const model = t.playerId ? state.players[t.playerId]?.model : t.monster?.model
-            const url = model && assets[model]
+            const preset = presetOf(model)
+            const url = preset ? import.meta.env.BASE_URL + CHARACTERS[preset].file : model && assets[model]
             return (
-              <group key={t.id} position={[at.x + 0.5, 0, at.y + 0.5]} onClick={e => { e.stopPropagation(); select(t.id) }}
+              // position et orientation affichées réécrites à chaque image par PawnMotion (marche, glisser) ; React ne repose
+              // la position que quand elle change (arrivée d'un trajet, glisser) et PawnMotion repasse avant l'image suivante
+              <group key={t.id} ref={g => m.pawn(t.id, g)} position={[at.x + 0.5, 0, at.y + 0.5]} onClick={e => { e.stopPropagation(); if (pickable.includes(t)) select(t.id); else if (e.delta < 4) clickCell(t) }}
                 onPointerDown={e => {
-                  if (!(isMj || t.playerId === me.id) || (isMj && tool.kind !== 'move')) return
+                  // glisser = téléportation, MJ seulement ; un joueur clique une case (chemin)
+                  if (!isMj || tool.kind !== 'move') return
                   e.stopPropagation()
                   setDrag({ id: t.id, x: t.x, y: t.y })
                 }}>
                 {url
-                  ? <Guard key={url} fallback={pawn}><Suspense fallback={pawn}><Figure url={url} dead={look.dead} label={label} /></Suspense></Guard>
+                  ? <Guard key={url} fallback={pawn}><Suspense fallback={pawn}><Figure url={url} preset={preset} dead={look.dead} label={label} id={t.id} rigs={m.rigs} /></Suspense></Guard>
                   : pawn}
                 {t.id === active && (
                   <mesh rotation-x={-Math.PI / 2} position-y={0.1}>
                     <ringGeometry args={[0.46, 0.58, 40]} />
                     <meshBasicMaterial color={TURN_COLOR} />
-                  </mesh>
-                )}
-                {drag?.id === t.id && blockedDrop && (
-                  <mesh rotation-x={-Math.PI / 2} position-y={0.12}>
-                    <ringGeometry args={[0.3, 0.62, 40]} />
-                    <meshBasicMaterial color="#ff3b3b" transparent opacity={0.8} />
                   </mesh>
                 )}
                 {t.id === selected && (
@@ -558,4 +550,11 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
       {tuiles && map.vision !== 'jour' && <div className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(ellipse at center, transparent 45%, rgba(5,7,11,.65) 100%)' }} />}
     </div>
   )
+}
+
+/** Démo (dev seulement, éliminée du build) : caméra et contrôles exposés pour cadrer une vidéo depuis la console. */
+function DevCam() {
+  const { camera, controls, gl } = useThree()
+  useEffect(() => { Object.assign(window, { __cam: { camera, controls, gl, canvas: gl.domElement } }) }, [camera, controls, gl])
+  return null
 }

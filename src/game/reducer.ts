@@ -1,13 +1,15 @@
 // Moteur de partie : exécuté uniquement chez l'hôte, qui fait autorité. Les clients envoient des actions.
 import {
-  actionBar, defense, endTurnTick, fullRest, gainXp, importCharacter, maxHp, maxMp, power, rollDice, sanitizeItem, skillEffect, uid,
+  actionBar, defense, endTurnTick, fullRest, gainXp, importCharacter, maxHp, maxMp, maxPm, PM_BASE, power, rollDice, sanitizeItem, skillEffect, uid,
 } from './rules'
 import {
-  ATTRS, CLASSES, DICE_SKINS, PROPS, TORCH_RADIUS, VISION, type Attr, type Character, type DiceSkin, type GameState, type Item, type LogEntry, type MapDef,
-  type MapMode, type MapObject, type MapProp, type MapZone, type PropKind, type Role, type Slot, type Step, type Token, type Vision,
+  ATTRS, CLASSES, DICE_SKINS, MOVE_MODES, PROPS, TORCH_RADIUS, VISION, type Attr, type Character, type DiceSkin, type Fx, type GameState, type Item, type LogEntry, type MapDef,
+  type MapMode, type MoveMode, type MapObject, type MapProp, type MapZone, type PropKind, type Role, type Slot, type Step, type Token, type Vision,
 } from './types'
 import { TILE, type TileDef } from './tiles'
-import { forgetZones, lockedCells, mapZones, newRevealed, zonesNear } from './vision'
+import { presetOf } from './characters'
+import { checkPath, pathCost } from './path'
+import { forgetZones, lockedCells, mapZones, newRevealed, seenTokens, zonesNear } from './vision'
 
 export type Action =
   // internes à l'hôte
@@ -26,6 +28,7 @@ export type Action =
   | { type: 'dropItem'; itemId: string }
   | { type: 'roll'; sides: number; count: number; mod: number; label?: string; hidden?: boolean }
   | { type: 'moveToken'; tokenId: string; x: number; y: number }
+  | { type: 'moveAlong'; tokenId: string; path: [number, number][]; mode: MoveMode } // path : départ compris
   | { type: 'setLight'; tokenId: string; on: boolean }
   | { type: 'endTurn' }
   | { type: 'setModel'; tokenId?: string; model: string | null } // joueur : sa figurine ; MJ : celle du token visé
@@ -66,8 +69,8 @@ const MJ_ONLY = new Set<Action['type']>([
 
 const num = (v: unknown, min: number, max: number) => Math.min(max, Math.max(min, Math.floor(Number(v)) || 0))
 const txt = (v: unknown, max: number) => String(v ?? '').slice(0, max)
-/** Id d'asset (figurine) : chaîne courte non vide, sinon undefined. L'existence de l'asset n'est pas vérifiée (hors état). */
-const modelId = (v: unknown) => typeof v === 'string' && v && v.length <= 40 ? v : undefined
+/** Id de figurine : `perso:<id>` d'un personnage prédéfini, ou id d'asset (chaîne courte non vide, existence non vérifiée, hors état) ; sinon undefined. */
+const modelId = (v: unknown) => typeof v === 'string' && v && v.length <= 40 && (!v.startsWith('perso:') || presetOf(v)) ? v : undefined
 const isMode = (v: unknown): v is MapMode => v === 'grille' || v === 'scene' || v === 'tuiles'
 
 /** Plus grande taille (≤ `size`) d'un élément centré sur sa case (x, y) dont le bloc tient dans la grille ; 1 au bord. */
@@ -175,7 +178,7 @@ export function initialState(code: string, hostId: string): GameState {
 export function viewFor(s: GameState, playerId: string): GameState {
   if (s.players[playerId]?.role === 'mj') return s
   // shortcut: les monstres, décor et objets cachés (brouillard, obscurité, zones verrouillées) restent dans l'état envoyé (masqués au rendu) ; filtrer ici si la triche devient un sujet.
-  return { ...s, scenario: [], log: s.log.filter(l => !l.to || l.to === playerId) }
+  return { ...s, scenario: [], log: s.log.filter(l => !l.hidden && (!l.to || l.to === playerId)) }
 }
 
 export const activeMap = (s: GameState) => s.maps.find(m => m.id === s.activeMapId)!
@@ -193,11 +196,12 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
   const isMj = actor?.role === 'mj'
   let map = activeMap(s)
 
-  const log = (kind: LogEntry['kind'], text: string, opts: Pick<LogEntry, 'to' | 'toast' | 'dice' | 'hidden'> = {}) => {
+  const log = (kind: LogEntry['kind'], text: string, opts: Pick<LogEntry, 'to' | 'toast' | 'dice' | 'hidden' | 'fx'> = {}) => {
     s.log.push({ id: ++s.seq, kind, text, ...opts })
     if (s.log.length > 80) s.log.splice(0, s.log.length - 80)
   }
   const deny = (text: string) => { log('system', text, { to: actorId, toast: true }); return s }
+  const fx = (t: Token | undefined, f: Fx) => t ? { fx: [{ tokenId: t.id, fx: f }] } : {}
   const tokenOn = (id?: string) => s.tokens.find(t => t.id === id && t.mapId === map.id)
   const freeCell = () => {
     // on part du centre de la carte : le coin (0,0) est souvent caché par l'interface ou le brouillard
@@ -238,7 +242,7 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       if (s.combat && before > 0 !== after > 0) s.combat.xpPool = Math.max(0, s.combat.xpPool + (after > 0 ? -1 : 1) * t.monster.xp)
     } else s.players[t.playerId!].character!.hp = after
     const name = tokenName(s, t)
-    if (after < before) log('hp', `${name} subit ${before - after} dégâts${after === 0 ? ' — à terre !' : ''}`, { to: undefined, toast: !!t.playerId && after === 0 })
+    if (after < before) log('hp', `${name} subit ${before - after} dégâts${after === 0 ? ' — à terre !' : ''}`, { toast: !!t.playerId && after === 0, ...fx(t, 'hit') })
     else if (after > before) log('hp', `${name} récupère ${after - before} PV`)
   }
   const grantXp = (playerId: string, amount: number) => {
@@ -262,9 +266,13 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       cb.turn++
       if (cb.turn >= cb.order.length) { cb.turn = 0; cb.round++ }
       const t = tokenOn(cb.order[cb.turn].tokenId)
-      if (t && tokenHp(s, t)[0] > 0) { log('system', `Tour de ${tokenName(s, t)} (round ${cb.round})`, { to: t.playerId, toast: !!t.playerId }); return }
+      if (t && tokenHp(s, t)[0] > 0) { refillPm(); log('system', `Tour de ${tokenName(s, t)} (round ${cb.round})`, { to: t.playerId, toast: !!t.playerId }); return }
     }
   }
+  /** PM max d'un token en combat : maxPm de la fiche, PM_BASE pour un monstre. */
+  const pmMax = (t: Token) => { const pc = t.playerId ? s.players[t.playerId]?.character : null; return pc ? maxPm(pc) : PM_BASE }
+  /** Début de tour : le token actif retrouve tous ses PM. */
+  const refillPm = () => { const t = tokenOn(activeTokenId(s)); if (s.combat && t) s.combat.pm = { ...s.combat.pm, [t.id]: pmMax(t) } }
   const giveItem = (c: Character, item: Item) => {
     const same = c.inventory.find(i => i.name === item.name && i.slot === item.slot && i.hp === item.hp && i.mp === item.mp)
     if (same) same.qty += item.qty
@@ -359,7 +367,7 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
     }
     case 'useSkill': {
       if (!c) break
-      const self = s.tokens.find(t => t.playerId === actorId)
+      const self = tokenOn(s.tokens.find(t => t.playerId === actorId)?.id)
       const skill = action.skillId === null ? null : actionBar(c).find(sk => sk.id === action.skillId)
       if (skill === undefined) break
       if (skill) {
@@ -371,12 +379,13 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       const effect = skill ? skillEffect(skill) : { kind: 'dmg' as const, expr: c.atk }
       const label = skill ? `${skill.icon} ${skill.name}` : '⚔️ Attaque'
       const cost = skill ? ` (−${skill.cost} MP, CD ${skill.cd}T)` : ''
-      if (!effect) { log('skill', `${c.name} utilise ${label} — ${skill!.effect ?? skill!.dmg ?? skill!.heal ?? ''}${cost}`); break }
+      const anim = fx(self, skill ? 'spell' : c.equipment.mainD || c.equipment.mainG ? 'attack' : 'punch') // arme = un objet en main
+      if (!effect) { log('skill', `${c.name} utilise ${label} — ${skill!.effect ?? skill!.dmg ?? skill!.heal ?? ''}${cost}`, anim); break }
       const roll = rollDice(effect.expr)!
       const total = roll.total + power(c)
       const target = tokenOn(action.targetId) ?? (effect.kind === 'heal' ? self : undefined)
       const extra = skill?.effect ? ` · ${skill.effect}` : ''
-      log('skill', `${c.name} — ${label} : ${effect.expr} → ${total} ${roll.detail}${power(c) ? `+${power(c)}` : ''}${target ? ` sur ${tokenName(s, target)}` : ''}${extra}${cost}`)
+      log('skill', `${c.name} — ${label} : ${effect.expr} → ${total} ${roll.detail}${power(c) ? `+${power(c)}` : ''}${target ? ` sur ${tokenName(s, target)}` : ''}${extra}${cost}`, anim)
       if (!target) break
       if (effect.kind === 'heal') changeHp(target, total)
       else {
@@ -408,7 +417,7 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       const hp = item.hp ? rollDice(item.hp)!.total : 0
       const mp = item.mp ? rollDice(item.mp)!.total : 0
       c.hp = Math.min(maxHp(c), c.hp + hp); c.mp = Math.min(maxMp(c), c.mp + mp)
-      log('skill', `${c.name} utilise ${item.name}${hp ? ` : +${hp} PV` : ''}${mp ? ` : +${mp} MP` : ''}`)
+      log('skill', `${c.name} utilise ${item.name}${hp ? ` : +${hp} PV` : ''}${mp ? ` : +${mp} MP` : ''}`, fx(tokenOn(s.tokens.find(t => t.playerId === actorId)?.id), 'interact'))
       break
     }
     case 'dropItem':
@@ -429,7 +438,31 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       const x = num(action.x, 0, map.cols - 1), y = num(action.y, 0, map.rows - 1)
       if (!isMj && lockedCells(map)?.[y * map.cols + x]) return deny('Zone inexplorée') // avant le blocage : ne trahit pas un objet plein d'une zone cachée
       if (!isMj && blockedCells(map).has(y * map.cols + x)) return deny('Case infranchissable') // le MJ peut forcer
+      if (!isMj && s.combat) return deny('En combat, cliquez une case : le chemin coûte des PM') // le glisser n'est ni compté ni limité au tour
       t.x = x; t.y = y
+      delete t.walk
+      if (t.playerId) unlockAround(map)
+      break
+    }
+    case 'moveAlong': {
+      const t = tokenOn(action.tokenId)
+      if (!t || (!isMj && t.playerId !== actorId)) break
+      if (!Object.hasOwn(MOVE_MODES, action.mode)) return deny('Mode de déplacement inconnu')
+      // joueur : seuls les pions qu'il voit refusent le chemin ; un pion caché l'arrête plus loin, sans le trahir
+      const err = checkPath(map, seenTokens(map, s.tokens, actorId, isMj), action.path, { tokenId: t.id, isMj })
+      if (err) return deny(err)
+      const mine = s.combat && activeTokenId(s) === t.id, left = s.combat?.pm?.[t.id] ?? pmMax(t)
+      if (s.combat && !isMj && !mine) return deny("Ce n'est pas votre tour")
+      if (mine && !isMj && pathCost(action.path, action.mode) > left) return deny(`Pas assez de PM (${left} restant${left > 1 ? 's' : ''})`) // budget : chemin demandé
+      const occupied = new Set(s.tokens.filter(o => o.mapId === map.id && o.id !== t.id).map(o => o.y * map.cols + o.x))
+      const stop = action.path.findIndex(([x, y]) => occupied.has(y * map.cols + x)) // −1 : chemin libre (pour le MJ, checkPath a déjà refusé)
+      const path = action.path.slice(0, stop < 0 ? undefined : stop).map(([x, y]) => [x, y] as [number, number])
+      if (path.length < 2) return state // bloqué dès la première case : rien ne se passe
+      if (mine) s.combat!.pm = { ...s.combat!.pm, [t.id]: Math.max(0, left - pathCost(path, action.mode)) } // cases parcourues seulement ; le MJ n'est pas limité, jamais sous 0
+      ;[t.x, t.y] = path[path.length - 1]
+      t.walk = { path, mode: action.mode, seq: (t.walk?.seq ?? 0) + 1 }
+      if (action.mode === 'silence' && !isMj) log('system', `${tokenName(s, t)} avance en marche silencieuse`, { hidden: true })
+      if (path.length < action.path.length) log('system', 'Déplacement interrompu', { to: actorId, toast: true }) // neutre : ni qui ni pourquoi
       if (t.playerId) unlockAround(map)
       break
     }
@@ -467,8 +500,10 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       s.tokens = s.tokens.filter(x => x !== t)
       if (s.combat) {
         const i = s.combat.order.findIndex(o => o.tokenId === t.id)
+        const wasTurn = i === s.combat.turn
         if (i >= 0) { s.combat.order.splice(i, 1); if (i < s.combat.turn) s.combat.turn--; if (s.combat.turn >= s.combat.order.length) s.combat.turn = 0 }
         if (!s.combat.order.length) s.combat = null
+        else if (wasTurn) refillPm() // le tour passe au suivant
       }
       break
     }
@@ -483,7 +518,7 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       const r = rollDice(t.monster.atk)!
       const tc = target.playerId ? s.players[target.playerId]?.character : null
       const def = tc ? defense(tc) : 0
-      log('skill', `${t.monster.name} attaque ${tokenName(s, target)} : ${t.monster.atk} → ${r.total} ${r.detail}${def ? ` −${def} DEF` : ''}`)
+      log('skill', `${t.monster.name} attaque ${tokenName(s, target)} : ${t.monster.atk} → ${r.total} ${r.detail}${def ? ` −${def} DEF` : ''}`, fx(t, 'attack'))
       changeHp(target, -Math.max(0, r.total - def))
       break
     }
@@ -494,6 +529,7 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       }).sort((a, b) => b.init - a.init)
       if (!order.length) return deny('Aucun combattant sur la carte')
       s.combat = { order, turn: 0, round: 1, xpPool: 0 }
+      refillPm()
       log('system', `Combat engagé ! Initiative : ${order.map(o => `${tokenName(s, tokenOn(o.tokenId)!)} (${o.init})`).join(' › ')}`, { toast: true })
       break
     }

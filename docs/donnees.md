@@ -1,7 +1,7 @@
 # Données : fiches, extraction, Drive
 
 Code : `fiches/`, `scripts/extract-classes.mjs`, `src/data/classes.json` (généré), `importCharacter` dans `src/game/rules.ts`.
-Modèles 3D des cartes en tuiles : `scripts/kenney.mjs`, `scripts/medieval.mjs` et `scripts/nature.mjs`, `public/kenney/`, `public/medieval/` et `public/nature/` (générés), `src/game/tiles.ts` (catalogue `TILES`), `src/game/sampleVillage.ts`, `src/game/sampleTavern.ts`, `src/game/sampleAlley.ts`, `src/game/sampleBigVillage.ts`, `src/game/tiles.test.ts`. Sprites 2D : `scripts/sprites.mjs` (+ `scripts/sprites.html`, `scripts/sprites-page.js`), `public/sprites/` (générés).
+Modèles 3D des cartes en tuiles : `scripts/kenney.mjs`, `scripts/medieval.mjs` et `scripts/nature.mjs`, `public/kenney/`, `public/medieval/` et `public/nature/` (générés), `src/game/tiles.ts` (catalogue `TILES`), `src/game/sampleVillage.ts`, `src/game/sampleTavern.ts`, `src/game/sampleAlley.ts`, `src/game/sampleBigVillage.ts`, `src/game/tiles.test.ts`. Sprites 2D : `scripts/sprites.mjs` (+ `scripts/sprites.html`, `scripts/sprites-page.js`), `public/sprites/` (générés). Personnages animés : `scripts/characters.mjs` (+ `scripts/characters.html`, rendu de contrôle), `public/characters/` (généré).
 
 ## Sources Google Drive
 
@@ -351,6 +351,78 @@ Vigne et non carottes : `Carrot` (634 triangles, une carotte arrachée) n'est pa
 1. Ajouter `one(sortie, 'Nom_Quaternius', échelle, { tree: true })` (`tree` : centrer sur le tronc) ou `sow(sortie, graine, [[nom, échelle], …])` dans `R` de `scripts/nature.mjs`. Un matériau inconnu de `MATS` fait échouer le script. Une culture : fonction de géométrie (`card`, `tube`, `flat2` de `newMesh`) ajoutée à `CROPS`, nouvelle région peinte dans `paintAtlas` si besoin.
 2. Relancer le script, lire triangles et boîte.
 3. Ligne `m-` dans `TILES`, `cat: 'sauvage'` (`pad` si le débord dépasse 1,25), `npm run sprites`, `npm test` (vérifie aussi le sprite).
+
+## Personnages animés (Quaternius, `public/characters/`)
+
+Pions 3D animés : un `.glb` par personnage (maillage skinné, sans clip) et `anims.glb` (les clips seuls, partagés par tous).
+
+| Source | Version | Licence | Utilisé pour | Licence copiée |
+|---|---|---|---|---|
+| Quaternius, Universal Animation Library | Standard, fichier `Unreal-Godot/UAL1_Standard.glb` (sans root motion ; pas la version `_RM`) | CC0 | clips | `License-Quaternius-Universal-Animation-Library.txt` |
+| Quaternius, Universal Base Characters | Standard, `Base Characters/Godot - UE/Superhero_{Male,Female}_FullBody.gltf`, `Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/` | CC0 | tête, yeux, sourcils, cheveux, barbe, squelette de référence | `License-Quaternius-Universal-Base-Characters.txt` |
+| Quaternius, Modular Character Outfits - Fantasy | Standard (Ranger et Peasant seulement), `Exports/glTF (Godot-Unreal)/Modular Parts/` | CC0 | tenues, mains | `License-Quaternius-Modular-Character-Outfits-Fantasy.txt` |
+
+**`public/characters/` est généré** : ne pas l'éditer. Relancer `node scripts/characters.mjs <Q> <outils> [--shot <dossier>]` :
+- `<Q>` = dossier qui contient les trois packs dézippés : `anim/Universal Animation Library[Standard]/`, `base/Universal Base Characters[Standard]/`, `outfits/Modular Character Outfits - Fantasy[Standard]/` ;
+- `<outils>` = dossier hors du dépôt où `sharp` est installé (comme pour le médiéval et la nature) ;
+- `--shot <dossier>` : rendu de contrôle (voir « Vérification »).
+
+Le script vide et réécrit `public/characters/`, vérifie le contrat (ci-dessous) et affiche chaque fichier avec sa taille, ses triangles, son échelle et la hauteur des pieds par clip. Déterministe : deux exécutions donnent les mêmes octets (vérifié par empreintes SHA-256).
+
+### Contrat (pour le code qui charge les pions)
+
+- **Ids** : `mage`, `rodeur-h`, `rodeur-f`, `paysan-h`, `paysan-f` → `public/characters/<id>.glb`.
+- **Unité** : 1 unité = 1 m, taille réelle (1,69 à 1,72 m). **Pieds à y = 0** au repos (−3 à −6 mm). **Regard vers +Z** (vérifié : yeux 7 à 8 cm devant l'os `Head`) ; la droite du personnage est en −X.
+- **Structure** : scène = nœud `Armature` (sans transformation) → os `root` (rotation −90° autour de X, passage Z-haut → Y-haut) et un nœud maillage nommé comme l'id. Un seul maillage skinné, une primitive par matériau (4 appels de dessin) : tenue (`Mage`, `Ranger` ou `Peasant`), `Peau`, `Yeux`, `Cheveux_1` ou `Cheveux_2`. Aucun clip dans les personnages.
+- **Squelette** : 65 os, noms identiques à `anims.glb` (vérifié par le script pour chaque piste de chaque clip) : `root`, `pelvis`, `spine_01` à `spine_03`, `neck_01`, `Head`, `clavicle_*`, `upperarm_*`, `lowerarm_*`, `hand_*`, doigts (`thumb_01_*` … `pinky_04_leaf_*`), `thigh_*`, `calf_*`, `foot_*`, `ball_*`, `ball_leaf_*` (`*` = `l` ou `r`).
+- **Mains** (pour un objet tenu, ex. bâton) : `hand_r` (main droite) et `hand_l` (main gauche). La pose de repos est un **T** (bras à l'horizontale, mains à y ≈ 1,34 m, x ≈ ∓0,61 m). Repère local de `hand_r` au repos, en coordonnées monde : +Y = vers les doigts (−X monde, le long du bras), +X = vers le haut (dos de la main, la paume regarde −X local = le sol), +Z = vers l'avant (+Z monde) : un bâton tenu au poing est le long de ±Z local. `hand_l` en miroir : +Y vers +X monde, +X vers le bas, +Z vers l'avant. En `Idle_Loop`, les mains pendent (y ≈ 0,9 m), doigts vers le bas.
+- **Clips** (`anims.glb`, à appliquer par nom avec un `AnimationMixer` sur la scène du personnage) :
+
+  | Clip | Durée (s) | Clip | Durée (s) |
+  |---|---|---|---|
+  | `Idle_Loop` | 2,50 | `Spell_Simple_Shoot` | 0,50 |
+  | `Walk_Loop` | 1,33 | `Sword_Attack` (attaque à l'arme) | 1,53 |
+  | `Jog_Fwd_Loop` | 0,93 | `Punch_Cross` (coup de poing) | 1,00 |
+  | `Sprint_Loop` | 0,67 | `Hit_Chest` | 0,33 |
+  | `Crouch_Idle_Loop` | 2,93 | `Hit_Head` | 0,43 |
+  | `Crouch_Fwd_Loop` | 2,00 | `Death01` | 2,40 |
+  | `Spell_Simple_Enter` | 0,53 | `Interact` | 2,00 |
+  | `Spell_Simple_Idle_Loop` | 2,10 |  |  |
+
+  Sur place (pas de root motion : le code déplace le pion). Sort : `Spell_Simple_Enter` → `Spell_Simple_Idle_Loop` → `Spell_Simple_Shoot`. Le pack n'a **aucun clip de relevé** après `Death01` (ni « get up ») : à faire jouer à l'envers ou en fondu vers `Idle_Loop`. Autres clips du pack non pris (43 au total) : `A_TPose`, `Dance_Loop`, `Driving_Loop`, `Fixing_Kneeling`, `Idle_Talking_Loop`, `Idle_Torch_Loop`, `Jump_Start`/`Jump_Loop`/`Jump_Land`, `PickUp_Table`, `Pistol_*` (6), `Punch_Jab`, `Push_Loop`, `Roll`, `Sitting_*` (4), `Spell_Simple_Exit`, `Swim_*` (2), `Sword_Idle`, `Walk_Formal_Loop` : les ajouter à `CLIPS`.
+
+### Ce que fait le script
+
+- **Pièces** (`CHARS`) : tête du corps de base (triangles dont les 3 sommets sont liés à ≥ 50 % à `Head` + `neck_01` : le reste du corps est sous la tenue, Readme du pack), yeux, sourcils, pièces de tenue du même sexe (corps, bras avec mains, jambes, pieds, capuche, épaulière), cheveux (+ barbe pour `paysan-h`). Une pièce du pack peut avoir 8 influences par sommet : toutes servent à la cuisson, les 4 plus fortes sont gardées.
+- **Un squelette par personnage** (`bake`) : chaque pièce est cuite dans la pose de repos de son fichier puis liée au squelette du corps de base de même sexe, matrices de liaison recalculées (les mains des tenues ont des os décalés de 4 mm : sans cuisson elles se déformeraient). Les primitives de même matériau sont fusionnées.
+- **Échelle** (`legLength`) : les clips donnent la translation absolue du bassin (mannequin). Les jambes des personnages étant 5 à 7 % plus longues, les pieds s'enfonçaient de 4 à 5 cm à l'arrêt : os et sommets × K (0,935 homme, 0,947 femme) pour ramener cuisse + mollet à la longueur du mannequin. Hauteur des pieds mesurée à mi-clip : `Idle_Loop` 0 à +1,1 cm, `Walk_Loop` +2 cm, accroupi +0,5 à +3,2 cm (le mannequin lui-même : 0).
+- **Clips** (`buildAnims`, `reduce`) : rotations de tous les os (quaternions en int16 normalisé), translation du bassin seulement ; translations des autres os retirées (chaque personnage garde ses longueurs d'os), échelles (toutes à 1) retirées ; clés interpolables retirées (écart ≤ 0,002 rad ou 1 mm), piste constante = 1 clé : 42 966 → 8 450 clés. Toutes les données dans une seule vue de tampon. Vérifié sur le mannequin du pack : même hauteur de pieds avec les clips réduits qu'avec les originaux.
+- **Compression** (glTF de base, sans extension) : poids en uint8 normalisé, UV en uint16 normalisé quand ils sont dans [0, 1] (yeux de l'homme en flottants), os en uint8.
+- **Matériaux** : tenue avec couleur 1024 + ORM 512 (occlusion, rugosité, métal du pack : rivets et boucles métalliques, l'environnement `RoomEnvironment` de `Map3D` les éclaire), double face ; peau rugosité 0,6 ; cheveux = texture grise du pack teintée par `baseColorFactor` (`hairColor` de chaque recette).
+- **Textures partagées** dans `public/characters/textures/`, URI relatives, une fois chacune : `Ranger.jpg`, `Peasant.jpg`, `Mage.jpg` (1024), `Ranger_ORM.jpg`, `Peasant_ORM.jpg` (512, l'ORM Ranger sert aussi au magicien), `Skin_Male.jpg`, `Skin_Female.jpg` (1024, peau « Regular » du pack des tenues : même dépliage de tête que le corps de base, sert à la tête et aux mains), `Hair_1.jpg`, `Hair_2.jpg` (512), `Eye.jpg` (256), `Mage_Emissive.png` (1024, PNG à palette 4 couleurs). JPEG partout ailleurs (aucun alpha utile).
+
+### Personnages
+
+| Id | Base | Pièces | Cheveux | Triangles | Taille |
+|---|---|---|---|---|---|
+| `mage` | femme | Ranger sans épaulière, capuche, recoloré (texture `Mage`) | `Hair_Long`, noir bleuté | 33 764 | 1,30 Mo |
+| `rodeur-h` | homme | Ranger tête nue, épaulière | `Hair_SimpleParted`, châtain | 27 107 | 1,01 Mo |
+| `rodeur-f` | femme | Ranger, capuche, épaulières | `Hair_Long`, brun | 35 140 | 1,34 Mo |
+| `paysan-h` | homme | Peasant | `Hair_Buzzed` + `Hair_Beard`, brun | 19 354 | 0,59 Mo |
+| `paysan-f` | femme | Peasant | `Hair_Buns`, roux | 22 120 | 0,75 Mo |
+
+`anims.glb` 0,26 Mo (0,07 Mo gzip) ; `textures/` 11 fichiers, 0,53 Mo ; total 5,8 Mo. Un personnage chargé = son `.glb` + ses 4 à 6 textures + `anims.glb`.
+
+**Magicien** (en attente de validation par l'utilisateur ; ambiance Solo Leveling / SAO, ni chapeau pointu ni barbe) : rôdeuse à capuche, tissu vert → bleu nuit, cuir brun → anthracite, métal en gris froid (`mageTextures`, par teinte et saturation sur la texture Ranger). **Liseré** cyan `#4cc9f0` : bord (3 px à 1024) des zones de tissu du dépliage = bords de la capuche, du gilet, de la ceinture et quelques coutures ; peint en cyan dans `Mage.jpg` et seul allumé dans `Mage_Emissive.png` (`emissiveFactor` 1). Femme : la capuche du pack est faite pour elle (aperçu du pack), silhouette plus fine qui lit « lanceur de sorts » ; `Hair_Long` noir dépasse de la capuche et encadre le visage. **Pas de cape** : la version Standard du pack de tenues n'a que Ranger et Peasant, aucune cape ni manteau long. Bâton : fait en code, attaché à `hand_r`.
+
+### Vérification
+
+- Dans le script (`check`, three `GLTFLoader` dans Node, textures retirées) : `anims.glb` a 15 clips et aucun maillage ; chaque personnage : aucun clip, maillage skinné à 65 os, `hand_r` et `hand_l` présents, tous les os de toutes les pistes présents, regard vers +Z ; skinning CPU (`getVertexPosition`) à mi-durée de chaque clip : boîte < 3 m, pieds à moins de 2 cm du sol en `Idle_Loop` et de 4 cm en marche, accroupi et `Interact`.
+- `--shot <dossier>` : petit serveur HTTP local + Chrome headless (rendu logiciel, profil jetable) sur `scripts/characters.html` ; écrit `personnages.png` (les cinq en `Idle_Loop`) et `mage.png` (visage, trois quarts, dos, `Walk_Loop`, `Spell_Simple_Shoot`).
+
+### Ajouter un personnage
+
+Ajouter une entrée à `CHARS` (sexe `h`/`f`, tenue `Ranger`/`Peasant`/`Mage`, pièces du même sexe, cheveux du même sexe : `Hair_Buzzed`, `Hair_SimpleParted`, `Hair_Beard` homme ; `Hair_Long`, `Hair_Buns`, `Hair_BuzzedFemale` femme), relancer le script, regarder le rendu `--shot`.
 
 ## Sprites 2D (`npm run sprites`)
 

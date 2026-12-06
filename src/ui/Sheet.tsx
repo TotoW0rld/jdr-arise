@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { defense, importCharacter, maxHp, maxMp, mpRegen, newCharacter, power, rank, unlockedSkills, xpNeeded } from '../game/rules'
 import { ATTRS, CLASSES, SLOTS, type Attr, type Character, type ClassId, type DiceSkin, type Skill, type Slot } from '../game/types'
+import { CHARACTERS, presetOf, type CharacterId } from '../game/characters'
 import { dispatch } from '../net/session'
 import { DiceSkinPicker } from './DiceSkinPicker'
 import { Btn, ModelField, Modal, download, readFile } from './kit'
@@ -52,6 +53,23 @@ export function CharacterPicker({ playerName, onClose }: { playerName: string; o
   )
 }
 
+/** Choix d'un personnage 3D prédéfini (`perso:<id>`) ; « Aucun » retire toute figurine. */
+function PresetPicker({ model }: { model?: string }) {
+  const cur = presetOf(model)
+  const set = (m: string | null) => m !== (model ?? null) && dispatch({ type: 'setModel', model: m })
+  return (
+    <div>
+      <div className="label mb-1">Personnage 3D</div>
+      <div className="grid grid-cols-2 gap-1" role="group" aria-label="Personnage 3D">
+        {(Object.keys(CHARACTERS) as CharacterId[]).map(id => (
+          <Btn key={id} on={cur === id} aria-pressed={cur === id} onClick={() => set(`perso:${id}`)}>{CHARACTERS[id].label}</Btn>
+        ))}
+        <Btn on={!model} aria-pressed={!model} onClick={() => set(null)}>Aucun (pion simple)</Btn>
+      </div>
+    </div>
+  )
+}
+
 function Profil({ c, changeClass, playerId, model, diceSkin }: { c: Character; changeClass?: () => void; playerId?: string; model?: string; diceSkin?: DiceSkin }) {
   const ro = !changeClass
   const def = CLASSES[c.classId]
@@ -79,7 +97,8 @@ function Profil({ c, changeClass, playerId, model, diceSkin }: { c: Character; c
         <label className="block max-w-40"><span className="label">Attaque de base (dés)</span>
           <input className="input mt-1" defaultValue={c.atk} maxLength={20} readOnly={ro} onBlur={e => dispatch({ type: 'patchChar', atk: e.target.value })} />
         </label>
-        {!ro && <ModelField label="Importer ma figurine 3D (.glb)" model={model} onChange={m => dispatch({ type: 'setModel', model: m })} />}
+        {!ro && <PresetPicker model={model} />}
+        {!ro && <ModelField label="Importer ma figurine 3D (.glb)" model={presetOf(model) ? undefined : model} onChange={m => dispatch({ type: 'setModel', model: m })} />}
         {!ro && <div><div className="label mb-1">Skin de mes dés</div><DiceSkinPicker skin={diceSkin ?? 'classique'} /></div>}
         <div className="flex gap-2 flex-wrap pt-2">
           <Btn onClick={() => download(`fiche-${c.name}.json`, c)}>Exporter la fiche</Btn>

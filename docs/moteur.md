@@ -7,9 +7,10 @@ Code : `src/game/reducer.ts`. Tests : `src/game/game.test.ts`. Ne tourne **que c
 - Clone l'état (`structuredClone`), mute la copie, la renvoie.
 - Action refusée → renvoie **la même référence** `state` (pas de diffusion). `deny(texte)` envoie une notification privée à l'acteur.
 - `MJ_ONLY` : actions réservées au MJ. Les actions joueur portent sur **son propre** personnage/token.
-- `log(kind, text, { to?, toast?, dice?, hidden? })` : journal limité à 80 entrées ; `to` = privé, `toast` = notification à l'écran, `dice` = jet brut (`LogEntry.dice`), `hidden` = jet caché du MJ.
+- `log(kind, text, { to?, toast?, dice?, hidden?, fx? })` : journal limité à 80 entrées ; `to` = privé, `toast` = notification à l'écran, `dice` = jet brut (`LogEntry.dice`), `hidden` = visible des MJ seulement (`viewFor` le retire pour tout joueur, même avec `to`) : jet caché du MJ, marche silencieuse ; `fx` = animations de combat (voir « Animations de combat »).
+- `changeHp(t, delta)` : PV bornés à 0..max ; une perte de PV journalise « <nom> subit N dégâts » avec `fx: hit` sur le pion (utilisé par `useSkill`, `monsterAttack`, `applyHp`).
 - `placePlayers()` : chaque joueur avec fiche a un token sur la carte active (appelé à `join`, `setCharacter`, `setActiveMap`). `freeCell()` part du centre de la carte et saute les cases occupées et les cases bloquées (`blockedCells`), pas les zones verrouillées. Finit par `unlockAround(map)`.
-- `unlockAround(m)` (exploration, voir `carte.md` « Exploration par zones ») : chaque pion de joueur de la carte `m` débloque pour toujours (`unlocked[id] = true`) les zones à état absent à `UNLOCK_RADIUS` cases ou moins (`zonesNear`), journal public « Zone découverte : <nom> » une fois par zone. Appelé par `placePlayers` (donc `join`, `setCharacter`, `setActiveMap`), après un `moveToken` accepté d'un pion de joueur (quel que soit qui le déplace) et par `updateMap` qui allume `explore`. Les caches de `vision.ts` (indexés par objet carte) sont vidés par `forgetZones` après chaque mutation de `unlocked`.
+- `unlockAround(m)` (exploration, voir `carte.md` « Exploration par zones ») : chaque pion de joueur de la carte `m` débloque pour toujours (`unlocked[id] = true`) les zones à état absent à `UNLOCK_RADIUS` cases ou moins (`zonesNear`), journal public « Zone découverte : <nom> » une fois par zone. Appelé par `placePlayers` (donc `join`, `setCharacter`, `setActiveMap`), après un `moveToken` ou `moveAlong` accepté d'un pion de joueur (quel que soit qui le déplace) et par `updateMap` qui allume `explore`. Les caches de `vision.ts` (indexés par objet carte) sont vidés par `forgetZones` après chaque mutation de `unlocked`.
 - Variable locale `map` = carte active ; la réassigner si l'action change de carte.
 
 ## Actions
@@ -25,14 +26,15 @@ Code : `src/game/reducer.ts`. Tests : `src/game/game.test.ts`. Ne tourne **que c
 | `spendPoint {attr}` | Dépense un point d'évolution |
 | `chooseSubclass {id}` | Spécialisation (niveau requis + `subclassAllowed` du MJ, définitif) |
 | `toggleSlot {skillId}` | Équipe/retire un sort (Magicien) |
-| `useSkill {skillId \| null, targetId?}` | MP, cooldown, dégâts/soins auto sur la cible (soin : soi par défaut) |
+| `useSkill {skillId \| null, targetId?}` | MP, cooldown, dégâts/soins auto sur la cible (soin : soi par défaut). Entrée du sort : `fx` du lanceur `spell` (compétence) ; attaque de base `attack` si un objet est équipé en `mainD` ou `mainG`, sinon `punch` |
 | `equip {itemId}` / `unequip {slot}` | Équipement |
-| `useItem {itemId}` / `dropItem {itemId}` | Consommable / jeter |
+| `useItem {itemId}` / `dropItem {itemId}` | Consommable (`fx: interact` sur le pion du joueur s'il est sur la carte active) / jeter |
 | `roll {sides, count, mod, label?, hidden?}` | Jet de dés ; l'entrée de journal porte `dice {sides, values, mod, skin?}` (valeurs tirées par le moteur, l'animation 3D ne tire rien ; `skin` = `Player.diceSkin` du lanceur au moment du jet, absent = classique : tout le monde voit le skin de celui qui lance). `hidden` (MJ seulement, ignoré pour un joueur) → entrée privée `to: actorId`, `hidden: true`, texte « (caché) » : filtrée par `viewFor` pour les joueurs, visible de tous les MJ |
-| `moveToken {tokenId, x, y}` | Son token (MJ : tous). Joueur vers une case de `lockedCells` (zone pas débloquée) → refusé, « Zone inexplorée » (vérifié en premier : ne trahit pas un objet plein caché) ; vers une case de `blockedCells` (carte en tuiles) → refusé, « Case infranchissable » ; le MJ passe partout. Un pion de joueur déplacé débloque les zones proches (`unlockAround`). Pas d'autre limite de déplacement (ni distance, ni tour de combat) |
+| `moveToken {tokenId, x, y}` | Son token (MJ : tous). Joueur vers une case de `lockedCells` (zone pas débloquée) → refusé, « Zone inexplorée » (vérifié en premier : ne trahit pas un objet plein caché) ; vers une case de `blockedCells` (carte en tuiles) → refusé, « Case infranchissable » ; le MJ passe partout. Un pion de joueur déplacé débloque les zones proches (`unlockAround`). Retire `Token.walk` (téléportation : pas d'animation de marche). Joueur pendant un combat → refusé, « En combat, cliquez une case : le chemin coûte des PM » (le glisser ne compte ni PM ni tour : en combat le joueur passe par `moveAlong`). Sinon pas de limite (ni distance) ; le MJ glisse librement, combat compris |
+| `moveAlong {tokenId, path, mode}` | Déplacement case par case (à la Dofus). Droits comme `moveToken`. `mode` hors `MOVE_MODES` → « Mode de déplacement inconnu ». `path` = cases du départ (compris, = position actuelle) à l'arrivée, validé par `checkPath` (`path.ts`) contre les pions **vus** par l'acteur (`seenTokens` de `vision.ts` : tous pour le MJ) : « Chemin invalide » (pas non adjacent en 4 directions, hors grille, mauvais départ, plus de `MAX_PATH` = 200 pas), puis par case « Zone inexplorée » (joueur), « Case infranchissable » (`blockedCells`, MJ compris), « Case occupée » (autre pion vu). Combat : un joueur seulement pendant son tour (« Ce n'est pas votre tour ») et `pathCost` du chemin **demandé** ≤ `combat.pm[tokenId]` (« Pas assez de PM (n restants) »). Puis le chemin est parcouru : à la première case occupée par n'importe quel autre pion (un pion caché au joueur), le pion s'arrête sur la case d'avant. Bloqué dès la première case → rien (même état, ni marche, ni PM, ni journal). Effet : position = dernière case atteinte, `walk = { path (tronqué), mode, seq: ancien seq + 1 }` (les clients rejouent l'animation quand `seq` change), PM déduits = `pathCost` du chemin parcouru (le MJ n'est pas limité mais déplacer le token dont c'est le tour lui retire ses PM, jamais sous 0), `unlockAround` pour un pion de joueur. Chemin tronqué → journal privé neutre « Déplacement interrompu » (`to` l'acteur, sans nom ni raison). Mode `silence` par un joueur : journal `hidden` « <nom> avance en marche silencieuse » (MJ seulement). Le MJ voit tout : un pion sur le chemin est refusé « Case occupée », jamais tronqué |
 | `setLight {tokenId, on}` | Torche portée |
 | `endTurn` | Fin de son tour (MJ : passe n'importe quel tour) |
-| `setModel {tokenId?, model}` | Figurine 3D : `model` = id d'asset (≤ 40 car., dans `session.assets`, existence non vérifiée) ou `null` pour retirer. Joueur : son `Player.model` (tokenId ignoré). MJ : `tokenId` monstre → `Monster.model`, token joueur → `Player.model` du joueur, sans tokenId → le sien |
+| `setModel {tokenId?, model}` | Figurine 3D : `model` = `perso:<id>` d'un personnage prédéfini (`CHARACTERS` de `characters.ts`, id inconnu → ignoré, pas d'asset), id d'asset (≤ 40 car., dans `session.assets`, existence non vérifiée) ou `null` pour retirer. Joueur : son `Player.model` (tokenId ignoré). MJ : `tokenId` monstre → `Monster.model`, token joueur → `Player.model` du joueur, sans tokenId → le sien |
 | `setDiceSkin {skin}` | Skin de dés de l'émetteur, joueur ou MJ (`Player.diceSkin`, `DiceSkin` / `DICE_SKINS` de `types.ts`, tous libres) ; skin inconnu ignoré ; `'classique'` retire le champ. Sauvegardé avec la partie |
 
 **MJ** :
@@ -41,8 +43,8 @@ Code : `src/game/reducer.ts`. Tests : `src/game/game.test.ts`. Ne tourne **que c
 |---|---|
 | `setRole {playerId, role}` | Délègue / retire le rôle MJ (hôte ou MJ) |
 | `addMonster {monster, x, y}` / `removeToken` | Monstres (`monster.model?` : id de figurine, validé comme pour `setModel`) |
-| `applyHp {tokenId, delta}` | Dégâts (<0) / soins (>0) manuels |
-| `monsterAttack {tokenId, targetId}` | Jet d'attaque du monstre, défense déduite |
+| `applyHp {tokenId, delta}` | Dégâts (<0, `fx: hit` via `changeHp`) / soins (>0) manuels |
+| `monsterAttack {tokenId, targetId}` | Jet d'attaque du monstre (`fx: attack` sur le monstre), défense déduite |
 | `startCombat` / `endCombat {xp?}` | Initiative ; fin = XP de `combat.xpPool` (ou montant forcé) partagée à parts égales |
 | `giveXp {playerId, amount}` | XP hors combat |
 | `allowSubclass {playerId, allowed}` | Autorise (ou retire) le choix de spécialisation : `Character.subclassAllowed`, journal privé au joueur |
@@ -61,11 +63,34 @@ Code : `src/game/reducer.ts`. Tests : `src/game/game.test.ts`. Ne tourne **que c
 
 ## Combat
 
-`state.combat = { order: [{tokenId, init}], turn, round, xpPool }`. `activeTokenId(state)` = token dont c'est le tour. Un monstre à 0 PV ajoute son `xp` à `xpPool`. Fin de tour d'un joueur → `endTurnTick`.
+`state.combat = { order: [{tokenId, init}], turn, round, xpPool, pm? }`. `activeTokenId(state)` = token dont c'est le tour. Un monstre à 0 PV ajoute son `xp` à `xpPool` (soigné au-dessus de 0 : retiré de la cagnotte). Fin de tour d'un joueur → `endTurnTick`.
+
+PV à 0 (état, pas d'action dédiée) : le pion reste sur la carte, monstre comme joueur. Il n'entre pas dans l'initiative (`startCombat`) et son tour est sauté (`advanceTurn`). Un soin le relève (PV > 0). `endCombat` retire les monstres à 0 PV de la carte active ; hors combat, un monstre à 0 PV reste jusqu'à `removeToken`. Un joueur à 0 PV : journal « à terre ! » avec notification, sa fiche reste.
+
+### Animations de combat (`LogEntry.fx`)
+
+`Fx = 'spell' | 'attack' | 'punch' | 'hit' | 'interact'` (`types.ts`), `LogEntry.fx?: { tokenId, fx }[]`. Les clients jouent les `fx` des nouvelles entrées de journal qu'ils reçoivent : tout le monde voit la même chose, et une entrée `hidden` (retirée par `viewFor`) ne déclenche rien chez les joueurs. Posés par : `useSkill` (lanceur), `monsterAttack` (monstre), `changeHp` sur une perte de PV (`hit` sur l'entrée « subit N dégâts », juste après celle de l'attaque), `useItem` (`interact`). Aucun pour `roll`. La mort n'est pas un fx : l'UI lit PV ≤ 0.
+
+Points de mouvement : `combat.pm[tokenId]` = PM restants (règles dans `regles.md`). `refillPm()` remet le token actif à `pmMax` (`maxPm` de la fiche, `PM_BASE` pour un monstre) à chaque début de tour : `startCombat`, `advanceTurn` (donc `endTurn`), `removeToken` du token dont c'était le tour. Seul `moveAlong` dépense des PM ; PM absents (ancienne sauvegarde) = `pmMax`.
+
+## Chemins (`path.ts`)
+
+Pur, partagé par l'UI (survol) et l'hôte. 4 directions, un pas = une case. Case interdite : hors grille, `blockedCells` (pour tous), autre pion de la carte (le sien exclu), `lockedCells` pour un joueur.
+
+- `findPath(map, tokens, from, to, { tokenId, isMj, maxCost?, mode? }) → [x, y][] | null` : plus court chemin, départ compris ; null si impossible, arrivée = départ, plus cher que `maxCost` ou plus long que `MAX_PATH`. Parcours en largeur (tous les pas coûtent pareil : même résultat qu'A*) sur tableaux typés, < 20 ms sur 100 × 100.
+- `reachable(map, tokens, from, budget, { tokenId, isMj, mode }) → Map<y * cols + x, coût>` : cases atteignables (départ exclu), pour les colorer en combat.
+- `stepCost(mode)` (`STEP_COST`, 1 pour tous les modes), `pathCost(path, mode)` = pas × coût du mode.
+- `checkPath(map, tokens, path, { tokenId, isMj }) → string | null` : validation hôte de `moveAlong` (messages ci-dessus). `tokens` = ceux que l'acteur voit (`seenTokens`) : l'hôte tronque ensuite le chemin au premier pion caché.
+
+`path.ts` importe `blockedCells` de `reducer.ts` qui importe `checkPath` : import circulaire sans risque (aucun appel au chargement).
+
+## Personnages prédéfinis (`characters.ts`)
+
+`CHARACTERS` (id → `{ label, file }`, fichiers `.glb` dans `public/characters/`), `CharacterId`, `ANIMS_FILE` (animations partagées), `presetOf(model) → CharacterId | null` (lit `perso:<id>`). Aucune fiche ni joueur d'exemple n'est lié aux cartes d'exemple : pas de figurine par défaut, le joueur choisit dans sa fiche.
 
 ## Helpers exportés
 
-`initialState(code, hostId)`, `viewFor(state, playerId)`, `activeMap`, `tokenName`, `tokenHp → [hp, max]`, `activeTokenId`, `fitSize`. Cartes en tuiles : `objectCells(o, def, cols)`, `cleanTiles(list, cols, rows)`, `cleanObjects(list, cols, rows)` (validation contre `TILE`, réutilisable par les générateurs), `blockedCells(map) → Set<number>` (cases interdites aux pions des joueurs, voir `carte.md` « Mode tuiles » ; l'UI peut s'en servir pour l'aperçu). Exploration : `cleanZones(list, cols, rows) → MapZone[]` (64 zones max, id texte unique non vide ≤ 24 car., nom ≤ 40, vide → id, 32 rectangles max de 4 entiers, `w`/`h` ≥ 1, rognés à la grille ; rectangle dehors et zone vide retirés). `addMonster` (MJ seulement) n'est pas filtré : le MJ pose où il veut.
+`initialState(code, hostId)`, `viewFor(state, playerId)` (retire notes MJ, journaux privés des autres et entrées `hidden`), `activeMap`, `tokenName`, `tokenHp → [hp, max]`, `activeTokenId`, `fitSize`. `vision.ts` : `seenTokens(map, tokens, playerId, isMj) → Token[]` (MJ : tous ; joueur : ses pions + ceux de la carte dont la case est `isVisible`), pour l'aperçu de chemin côté UI et `moveAlong`. Cartes en tuiles : `objectCells(o, def, cols)`, `cleanTiles(list, cols, rows)`, `cleanObjects(list, cols, rows)` (validation contre `TILE`, réutilisable par les générateurs), `blockedCells(map) → Set<number>` (cases interdites aux pions des joueurs, voir `carte.md` « Mode tuiles » ; l'UI peut s'en servir pour l'aperçu). Exploration : `cleanZones(list, cols, rows) → MapZone[]` (64 zones max, id texte unique non vide ≤ 24 car., nom ≤ 40, vide → id, 32 rectangles max de 4 entiers, `w`/`h` ≥ 1, rognés à la grille ; rectangle dehors et zone vide retirés). `addMonster` (MJ seulement) n'est pas filtré : le MJ pose où il veut.
 
 ## Ajouter une action
 

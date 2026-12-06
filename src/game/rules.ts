@@ -1,5 +1,5 @@
 // Règles pures, reprises des fiches HTML et du document « Statistique ».
-import { CLASSES, SLOTS, XP_COSTS, type Attr, type Character, type ClassId, type Item, type Skill, type Slot } from './types'
+import { CLASSES, SLOTS, XP_COSTS, type Attr, type Character, type ClassId, type Item, type MoveMode, type Skill, type Slot } from './types'
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
 const int = (v: unknown, min: number, max: number, dflt = min) => {
@@ -11,6 +11,11 @@ const str = (v: unknown, max = 80) => String(v ?? '').slice(0, max)
 export const maxHp = (c: Character) => 10 + c.attrs.vit * 2
 export const maxMp = (c: Character) => c.attrs.spi * 4
 export const defense = (c: Character) => Math.floor(c.attrs.vit / 10)
+// Points de mouvement en combat : PM_BASE + 1 par tranche de PM_PER_AGI d'Agilité ; un pas coûte STEP_COST[mode] PM (1 pour tous les modes).
+export const PM_BASE = 3
+export const PM_PER_AGI = 10
+export const STEP_COST: Record<MoveMode, number> = { marche: 1, course: 1, silence: 1 }
+export const maxPm = (c: Character) => PM_BASE + Math.floor(c.attrs.agi / PM_PER_AGI)
 export const mpRegen = (c: Character) => Math.round(maxMp(c) * 0.1)
 // « Chaque 10 de stat = +1 sur le dé » : Force pour les classes physiques, Intelligence pour les magiques
 export const power = (c: Character) => Math.floor(c.attrs[c.classId === 'healer' || c.classId === 'magicien' ? 'int' : 'for'] / 10)

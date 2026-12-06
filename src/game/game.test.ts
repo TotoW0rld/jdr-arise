@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest'
 import { blockedCells, cleanObjects, cleanZones, fitSize, initialState, objectCells, reduce, viewFor, type Action } from './reducer'
-import { gainXp, importCharacter, maxHp, maxMp, newCharacter, rollDice, unlockedSkills } from './rules'
+import { gainXp, importCharacter, maxHp, maxMp, maxPm, newCharacter, rollDice, unlockedSkills } from './rules'
 import { TILE } from './tiles'
-import { CLASSES, type GameState } from './types'
-import { isVisible, lightAt, lightSources, lockedCells, mapZones, zoneGrid } from './vision'
+import { checkPath, findPath, pathCost, reachable } from './path'
+import { CLASSES, type GameState, type MapDef, type MoveMode, type Token } from './types'
+import { isVisible, lightAt, lightSources, lockedCells, mapZones, seenTokens, zoneGrid } from './vision'
 
 const run = (s: GameState, actor: string, ...actions: Action[]) => actions.reduce((st, a) => reduce(st, a, actor), s)
 function setup() {
@@ -490,4 +491,155 @@ test('exploration : un objet plein dans une zone cachée ne se trahit pas (« Zo
   s = run(s, 'host', { type: 'setActiveMap', id: s.maps[1].id })
   const p1 = s.tokens.find(t => t.playerId === 'p1')!.id
   expect(run(s, 'p1', { type: 'moveToken', tokenId: p1, x: 5, y: 5 }).log.at(-1)!.text).toBe('Zone inexplorée')
+})
+
+// ─── déplacements à la Dofus (path.ts, moveAlong, PM) ───
+const grid = (cols: number, rows: number, objects: { x: number; y: number }[] = []): MapDef =>
+  ({ ...initialState('T', 'h').maps[0], id: 'G', cols, rows, mode: 'tuiles', objects: objects.map(o => ({ ...o, id: 'v-mur', rot: 0 })) })
+const pawn = (id: string, mapId: string, x: number, y: number): Token => ({ id, mapId, x, y, light: 0 })
+
+test('chemin : contourne un mur et un pion, null si encerclé, arrivée occupée ou départ', () => {
+  const m = grid(5, 5, [0, 1, 2, 3].map(y => ({ x: 2, y }))) // mur en x = 2, passage en (2, 4)
+  const me = pawn('me', m.id, 0, 0), o = { tokenId: 'me', isMj: false }
+  const p = findPath(m, [me], { x: 0, y: 0 }, { x: 4, y: 0 }, o)!
+  expect([p.length, p[0], p.at(-1), p.some(([x, y]) => x === 2 && y === 4)]).toEqual([13, [0, 0], [4, 0], true])
+  expect(findPath(m, [me, pawn('gob', m.id, 2, 4)], { x: 0, y: 0 }, { x: 4, y: 0 }, o)).toBeNull() // seul passage bouché par un pion
+  expect(findPath(m, [me], { x: 0, y: 0 }, { x: 4, y: 0 }, { ...o, isMj: true })).toHaveLength(13) // le MJ ne traverse pas un mur non plus
+  const open = grid(5, 5)
+  expect(findPath(open, [me, pawn('gob', m.id, 1, 0)], { x: 0, y: 0 }, { x: 2, y: 0 }, o)).toEqual([[0, 0], [0, 1], [1, 1], [2, 1], [2, 0]])
+  const ring = [pawn('a', m.id, 1, 2), pawn('b', m.id, 3, 2), pawn('c', m.id, 2, 1), pawn('d', m.id, 2, 3)]
+  expect(findPath(open, [pawn('me', m.id, 2, 2), ...ring], { x: 2, y: 2 }, { x: 0, y: 0 }, o)).toBeNull() // encerclé
+  expect(findPath(open, [me], { x: 0, y: 0 }, { x: 0, y: 0 }, o)).toBeNull()
+  expect(findPath(open, [me], { x: 0, y: 0 }, { x: 3, y: 0 }, { ...o, maxCost: 2, mode: 'silence' })).toBeNull() // 3 pas × 1 > 2
+  expect(findPath(open, [me], { x: 0, y: 0 }, { x: 3, y: 0 }, { ...o, maxCost: 3, mode: 'silence' })).toHaveLength(4)
+  expect(reachable(open, [pawn('me', m.id, 2, 2)], { x: 2, y: 2 }, 3, { ...o, mode: 'marche' }).size).toBe(20) // 5 × 5 sauf le départ et les 4 coins (4 pas)
+  expect(['marche', 'course', 'silence'].map(m => pathCost([[0, 0], [0, 1], [0, 2]], m as MoveMode))).toEqual([2, 2, 2]) // 1 PM par case, tous modes
+})
+
+test('chemin : zone verrouillée interdite au joueur, pas au MJ ; checkPath refuse diagonale, saut, mur', () => {
+  const { s, map, p1 } = exploreSetup()
+  const from = { x: 20, y: 10 }, to = { x: 5, y: 5 }
+  expect(findPath(map(s), s.tokens, from, to, { tokenId: p1, isMj: false })).toBeNull()
+  expect(findPath(map(s), s.tokens, from, to, { tokenId: p1, isMj: true })!.at(-1)).toEqual([5, 5])
+  const m = grid(5, 5, [{ x: 1, y: 0 }]), me = [pawn('me', m.id, 0, 0)], o = { tokenId: 'me', isMj: true }
+  expect(checkPath(m, me, [[0, 0], [1, 1]], o)).toBe('Chemin invalide')
+  expect(checkPath(m, me, [[0, 0], [0, 2]], o)).toBe('Chemin invalide')
+  expect(checkPath(m, me, [[1, 1], [1, 2]], o)).toBe('Chemin invalide') // départ ≠ position du pion
+  expect(checkPath(m, me, [[0, 0], [1, 0]], o)).toBe('Case infranchissable') // MJ compris
+  expect(checkPath(m, me, [[0, 0], [0, 1], [1, 1]], o)).toBeNull()
+  expect(checkPath(m, me, 'x', o)).toBe('Chemin invalide')
+  const denied = run(s, 'p1', { type: 'moveAlong', tokenId: p1, path: [[20, 10], [5, 5]], mode: 'marche' }) // saut
+  expect(denied.log.at(-1)!.text).toBe('Chemin invalide')
+  const locked = findPath(map(s), s.tokens, from, { x: 15, y: 10 }, { tokenId: p1, isMj: true })!
+  expect(run(s, 'p1', { type: 'moveAlong', tokenId: p1, path: locked, mode: 'marche' }).log.at(-1)!.text).toBe('Zone inexplorée')
+})
+
+test('moveAlong : position, walk.seq, moveToken retire walk, mode inconnu refusé', () => {
+  let s = setup()
+  const p1 = s.tokens.find(t => t.playerId === 'p1')!
+  const path: [number, number][] = [[p1.x, p1.y], [p1.x + 1, p1.y], [p1.x + 1, p1.y + 1]]
+  s = run(s, 'p1', { type: 'moveAlong', tokenId: p1.id, path, mode: 'course' })
+  const t = () => s.tokens.find(t => t.id === p1.id)!
+  expect([t().x, t().y, t().walk]).toEqual([p1.x + 1, p1.y + 1, { path, mode: 'course', seq: 1 }])
+  s = run(s, 'p1', { type: 'moveAlong', tokenId: p1.id, path: [[t().x, t().y], [t().x, t().y + 1]], mode: 'marche' })
+  expect(t().walk!.seq).toBe(2)
+  expect(run(s, 'p1', { type: 'moveAlong', tokenId: p1.id, path: [[t().x, t().y], [t().x, t().y + 1]], mode: 'vol' as never }).log.at(-1)!.text).toBe('Mode de déplacement inconnu')
+  s = run(s, 'p1', { type: 'moveToken', tokenId: p1.id, x: 0, y: 0 })
+  expect(t().walk).toBeUndefined()
+})
+
+test('combat : PM (3 + AGI/10), déduction, refus trop long ou hors tour, recharge, silence 1 PM par case', () => {
+  expect(maxPm({ ...newCharacter('healer', 'A'), attrs: { ...newCharacter('healer', 'A').attrs, agi: 25 } })).toBe(5)
+  let s = setup()
+  s = run(s, 'host', { type: 'addMonster', monster: { name: 'Gob', hp: 5, init: -20, xp: 0, atk: '1d4' }, x: 3, y: 3 }, { type: 'startCombat' })
+  const pj = () => s.tokens.find(t => t.playerId === 'p1')!, gob = () => s.tokens.find(t => t.monster)!
+  const line = (t: Token, n: number, dx = 1) => Array.from({ length: n + 1 }, (_, k) => [t.x + k * dx, t.y] as [number, number])
+  expect(s.combat!.pm).toEqual({ [pj().id]: 3 }) // le joueur commence (initiative du gob ≤ 0)
+  s = run(s, 'p1', { type: 'moveAlong', tokenId: pj().id, path: line(pj(), 2), mode: 'marche' })
+  expect(s.combat!.pm![pj().id]).toBe(1)
+  const tooFar = run(s, 'p1', { type: 'moveAlong', tokenId: pj().id, path: line(pj(), 2), mode: 'marche' })
+  expect([tooFar.tokens.find(t => t.playerId === 'p1')!.x, tooFar.log.at(-1)!.text]).toEqual([pj().x, 'Pas assez de PM (1 restant)'])
+  s = run(s, 'p1', { type: 'endTurn' })
+  expect(s.combat!.pm![gob().id]).toBe(3) // PM_BASE pour un monstre
+  expect(run(s, 'p1', { type: 'moveAlong', tokenId: pj().id, path: line(pj(), 1), mode: 'marche' }).log.at(-1)!.text).toBe("Ce n'est pas votre tour")
+  s = run(s, 'host', { type: 'moveAlong', tokenId: gob().id, path: line(gob(), 5), mode: 'marche' }) // MJ pas limité, jamais sous 0
+  expect([gob().x, s.combat!.pm![gob().id]]).toEqual([8, 0])
+  s = run(s, 'host', { type: 'endTurn' })
+  expect(s.combat!.pm![pj().id]).toBe(3) // recharge au tour suivant
+  expect(run(s, 'p1', { type: 'moveAlong', tokenId: pj().id, path: line(pj(), 4), mode: 'silence' }).log.at(-1)!.text).toBe('Pas assez de PM (3 restants)')
+  s = run(s, 'p1', { type: 'moveAlong', tokenId: pj().id, path: line(pj(), 2), mode: 'silence' })
+  expect(s.combat!.pm![pj().id]).toBe(1)
+  const drag = run(s, 'p1', { type: 'moveToken', tokenId: pj().id, x: 0, y: 0 }) // glisser refusé au joueur en combat
+  expect([drag.tokens.find(t => t.playerId === 'p1')!.x, drag.log.at(-1)!.text]).toEqual([pj().x, 'En combat, cliquez une case : le chemin coûte des PM'])
+})
+
+test('marche silencieuse : journal visible du MJ seulement', () => {
+  let s = setup()
+  const p1 = s.tokens.find(t => t.playerId === 'p1')!
+  s = run(s, 'p1', { type: 'moveAlong', tokenId: p1.id, path: [[p1.x, p1.y], [p1.x + 1, p1.y]], mode: 'silence' })
+  const entry = s.log.at(-1)!
+  expect(entry).toMatchObject({ text: 'Ana avance en marche silencieuse', hidden: true })
+  expect(viewFor(s, 'p1').log.some(l => l.id === entry.id)).toBe(false)
+  expect(viewFor(s, 'host').log.some(l => l.id === entry.id)).toBe(true)
+})
+
+test('figurines : personnage prédéfini perso:<id> accepté, id inconnu refusé', () => {
+  let s = setup()
+  s = run(s, 'p1', { type: 'setModel', model: 'perso:mage' })
+  expect(s.players.p1.model).toBe('perso:mage')
+  s = run(s, 'p1', { type: 'setModel', model: 'perso:inconnu' })
+  expect(s.players.p1.model).toBe('perso:mage')
+})
+
+test('chemin : 100 × 100 vide, coin à coin en moins de 20 ms', () => {
+  const m = grid(100, 100), me = [pawn('me', m.id, 0, 0)]
+  findPath(m, me, { x: 0, y: 0 }, { x: 99, y: 99 }, { tokenId: 'me', isMj: false }) // échauffement
+  const t0 = performance.now()
+  const p = findPath(m, me, { x: 0, y: 0 }, { x: 99, y: 99 }, { tokenId: 'me', isMj: false })
+  expect(performance.now() - t0).toBeLessThan(20)
+  expect(p).toHaveLength(199)
+})
+
+test('pion caché : le chemin passe la validation, le pion s\'arrête juste avant, PM = cases parcourues, rien ne le trahit', () => {
+  let s = setup()
+  s = run(s, 'host', { type: 'updateMap', id: s.activeMapId, patch: { fog: true } }) // rien de révélé : tout est caché
+  const pj = () => s.tokens.find(t => t.playerId === 'p1')!, { x, y } = pj()
+  s = run(s, 'host', { type: 'addMonster', monster: { name: 'Gob', hp: 5, init: -20, xp: 0, atk: '1d4' }, x: x + 3, y }, { type: 'startCombat' })
+  const gob = s.tokens.find(t => t.monster)!
+  expect(seenTokens(s.maps[0], s.tokens, 'p1', false).map(t => t.id)).toEqual([pj().id])
+  expect(seenTokens(s.maps[0], s.tokens, 'p1', true)).toHaveLength(2)
+  const line = (n: number) => Array.from({ length: n + 1 }, (_, k) => [x + k, y] as [number, number])
+  const before = s.log.length
+  s = run(s, 'p1', { type: 'moveAlong', tokenId: pj().id, path: line(3), mode: 'marche' })
+  expect([pj().x, pj().walk!.path, s.combat!.pm![pj().id]]).toEqual([x + 2, line(2), 1])
+  const fresh = s.log.slice(before)
+  expect(fresh).toEqual([expect.objectContaining({ text: 'Déplacement interrompu', to: 'p1' })])
+  expect(fresh.some(l => l.text.includes('Gob'))).toBe(false)
+  // bloqué dès la première case : rien du tout
+  s = run(s, 'host', { type: 'moveToken', tokenId: gob.id, x: x + 3, y })
+  expect(reduce(s, { type: 'moveAlong', tokenId: pj().id, path: [[x + 2, y], [x + 3, y]], mode: 'marche' }, 'p1')).toBe(s)
+  // le MJ voit tout : refusé comme avant
+  expect(run(s, 'host', { type: 'moveAlong', tokenId: pj().id, path: [[x + 2, y], [x + 3, y]], mode: 'marche' }).log.at(-1)!.text).toBe('Case occupée')
+  // monstre visible : refusé « Case occupée » au joueur aussi
+  s = run(s, 'host', { type: 'fogAll', reveal: true })
+  const seen = run(s, 'p1', { type: 'moveAlong', tokenId: pj().id, path: [[x + 2, y], [x + 3, y]], mode: 'marche' })
+  expect([seen.log.at(-1)!.text, seen.tokens.find(t => t.playerId === 'p1')!.x]).toEqual(['Case occupée', x + 2])
+})
+
+test('fx : sort, attaque avec ou sans arme, coup reçu, objet, attaque de monstre ; pas sur un jet', () => {
+  let s = setup()
+  const { x, y } = s.tokens[0]
+  s = run(s, 'host', { type: 'addMonster', monster: { name: 'Gob', hp: 999, init: 0, xp: 0, atk: '1d4' }, x: x + 1, y })
+  const pj = s.tokens.find(t => t.playerId === 'p1')!.id, gob = s.tokens.find(t => t.monster)!.id
+  const fxOf = (st: GameState, n = 1) => st.log.slice(-n).map(l => l.fx)
+  expect(fxOf(run(s, 'p1', { type: 'useSkill', skillId: 'h1' }))).toEqual([[{ tokenId: pj, fx: 'spell' }]]) // soin sur soi, PV pleins : seule l'entrée du sort
+  expect(fxOf(run(s, 'p1', { type: 'useSkill', skillId: null, targetId: gob }), 2)).toEqual([[{ tokenId: pj, fx: 'punch' }], [{ tokenId: gob, fx: 'hit' }]])
+  s = run(s, 'host', { type: 'giveItem', playerId: 'p1', item: { name: 'Épée', slot: 'mainD' }, equip: true }, { type: 'giveItem', playerId: 'p1', item: { name: 'Potion', hp: '1' } })
+  expect(fxOf(run(s, 'p1', { type: 'useSkill', skillId: null, targetId: gob }), 2)[0]).toEqual([{ tokenId: pj, fx: 'attack' }])
+  expect(fxOf(run(s, 'host', { type: 'monsterAttack', tokenId: gob, targetId: pj }), 2)).toEqual([[{ tokenId: gob, fx: 'attack' }], [{ tokenId: pj, fx: 'hit' }]])
+  expect(fxOf(run(s, 'host', { type: 'applyHp', tokenId: gob, delta: -3 }))).toEqual([[{ tokenId: gob, fx: 'hit' }]])
+  s = run(s, 'host', { type: 'applyHp', tokenId: gob, delta: -3 })
+  expect(fxOf(run(s, 'host', { type: 'applyHp', tokenId: gob, delta: 3 }))).toEqual([undefined]) // soin : pas de fx
+  expect(fxOf(run(s, 'p1', { type: 'useItem', itemId: s.players.p1.character!.inventory[0].id }))).toEqual([[{ tokenId: pj, fx: 'interact' }]])
+  expect(fxOf(run(s, 'host', { type: 'roll', sides: 20, count: 1, mod: 0, hidden: true }))).toEqual([undefined])
 })

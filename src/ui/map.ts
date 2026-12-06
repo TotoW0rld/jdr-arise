@@ -1,6 +1,6 @@
 import { fitObject, fitSize, objectCells, tokenHp, type Action } from '../game/reducer'
 import { TILE } from '../game/tiles'
-import { CLASSES, type GameState, type MapDef, type MapObject, type Player, type PropKind, type Token } from '../game/types'
+import { CLASSES, type GameState, type MapDef, type MapObject, type MoveMode, type Player, type PropKind, type Token } from '../game/types'
 import { LIGHT_EDGE, lightAt, lightSources, lockedCells, zoneGrid } from '../game/vision'
 
 export type MonsterDraft = { name: string; hp: number; init: number; xp: number; atk: string; model?: string }
@@ -19,6 +19,7 @@ export interface MapProps {
   select: (id: string | null) => void
   tool: Tool
   onCell: (x: number, y: number) => void // clic de case avec un outil ponctuel (torche, monstre)
+  moveMode?: MoveMode // mode du clic-chemin (moveAlong), choisi dans le HUD ; absent = 'marche'
 }
 
 export const MONSTER_COLOR = '#e5484d'
