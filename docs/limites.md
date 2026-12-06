@@ -20,6 +20,8 @@ Recenser ici chaque `// shortcut:` du code (chercher `grep -rn "shortcut:" src`)
 | `scripts/kenney.mjs` (rives) | Pas de coin intérieur de rive (`ground_riverCornerSmall`) : un lac concave garde un angle droit | Si l'éditeur de cartes en tuiles en a besoin |
 | `src/game/reducer.ts` `blockedCells` | Couloirs et salle du donjon franchissables en entier : les murs internes au modèle ne bloquent pas les pions | Si les donjons en tuiles servent en jeu (découper l'empreinte en cases sol/mur selon la rotation) |
 | `src/ui/Map3D.tsx` `OrbitControls` (vue de dessus) | Zoom fixe ×1,17 par événement molette (three-stdlib ignore `deltaY`) : au pavé tactile, beaucoup de petits événements, zoom plus rapide qu'en Map2D | Si quelqu'un s'en plaint : zoom maison proportionnel à `deltaY` |
+| `src/ui/Map3D.tsx` `Lamp` | Hauteur et décalage branchés (`TileDef.lightY`, `lightOff`) ; reste : avec ombre, une géométrie à plus de 0,4 du point lumineux (hotte de cheminée) peut boucher la lumière | Si un objet éclaire mal : ajuster `lightY`/`lightOff` de l'objet |
+| `src/ui/Map3D.tsx` (lumières) | Au plus 10 lumières 3D (les plus proches des pions) et 2 ombres de lumière : une carte très éclairée perd les halos lointains (la visibilité, elle, ne change pas) | Si une grande taverne en a besoin ou si le GPU suit |
 | `src/ui/Tiles3D.tsx` `Tiles3D` | Objets en tuiles non instanciés (un clone par objet, pour l'estomper seul) ; le sol est regroupé et ses matrices recalculées à chaque changement de `map.tiles` | Si une carte dépasse quelques centaines d'objets ou si peindre le sol rame |
 
 ## Autres limites
@@ -37,6 +39,15 @@ Recenser ici chaque `// shortcut:` du code (chercher `grep -rn "shortcut:" src`)
 - Bundle JS ~1,4 Mo (three.js) : la 3D pourrait être chargée à la demande.
 - Catalogue des tuiles (`src/game/tiles.ts`) : pas de torche murale dans les packs Kenney retenus (lanterne et feu de camp à la place). Piocher dans un autre pack Kenney CC0 si besoin.
 - Modèles Kenney : orientation (avant vers +z, sens des couloirs et escaliers) établie par analyse des sommets, pas vérifiée dans un rendu.
+- Cartes en tuiles de nuit : l'herbe Kenney, très claire, sature sous une lanterne (halo jaune-vert uniforme) ; les sols texturés plus sombres du pack médiéval rendent mieux.
+- Ombre d'un objet partiellement visible : projetée en entier, y compris par ses parties hors vision du joueur.
+- Sols médiévaux (`scripts/medieval.mjs`) : texture ambientCG répétée à chaque case (UV 0..1), motif visible sur une grande place ; passer à des UV monde dans `Tiles3D` si ça gêne.
+- Coffre médiéval (`m-coffre`) : squelette retiré, figé fermé.
+- `MI_MetalOrnaments` (Quaternius) : seule une rugosité grise sert de métal (métal partiel) ; lui faire un ORM si les ornements paraissent ternes.
+- Murs médiévaux : les jonctions se font avec des pièces 1 case (`m-angle`, `m-mur-t`, `m-mur-pierre-1`) posées à la main ; pas de raccord automatique, un oubli laisse un trou.
+- Cheminée médiévale (`m-cheminee`, 3 × 2) : foyer en saillie d'une case, toute l'empreinte est pleine (on ne s'assoit pas devant le foyer dans la case du milieu).
+- Maisons médiévales : intérieur vide (plancher seul), pas d'étage praticable ; débord de toit de ~0,76 m hors empreinte.
+- `public/medieval/` : `sharp` nécessaire pour relancer le script, à installer hors du dépôt (pas une dépendance du projet).
 
 ## Pas encore fait
 

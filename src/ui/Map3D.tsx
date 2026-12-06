@@ -1,12 +1,13 @@
 import { OrbitControls, useGLTF } from '@react-three/drei'
-import { Canvas, useThree } from '@react-three/fiber'
-import { Suspense, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as THREE from 'three'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { activeMap, activeTokenId, blockedCells } from '../game/reducer'
 import { TILE } from '../game/tiles'
 import { VISION, type MapObject } from '../game/types'
-import { isVisible, lightSources } from '../game/vision'
+import { isVisible, lightSources, type Light } from '../game/vision'
 import { dispatch } from '../net/session'
 import { Guard, Props3D, SHADE, shadePatch } from './Decor3D'
 import { SHADE_K, TURN_COLOR, brushAction, brushCells, isBrush, objectFits, shadeCanvas, shownObjects, shownProps, tokenLook, type MapProps } from './map'
@@ -85,6 +86,40 @@ function FitOrtho({ cols, rows }: { cols: number; rows: number }) {
   return null
 }
 
+/**
+ * Environnement des cartes en tuiles (matériaux PBR) : « pièce » générée sur place (RoomEnvironment, pas de CDN), sans quoi
+ * un métal (ORM bleu = 1) rend noir. `env` : intensité, suit la lumière ambiante. Tone mapping : ACES de R3F gardé (AgX essayé : laiteux).
+ */
+function Ambiance({ env }: { env: number }) {
+  const { gl, scene } = useThree()
+  useEffect(() => {
+    const pm = new THREE.PMREMGenerator(gl), room = new RoomEnvironment()
+    const t = pm.fromScene(room, 0.04).texture
+    scene.environment = t
+    return () => { scene.environment = null; t.dispose(); pm.dispose(); room.dispose() }
+  }, [gl, scene])
+  useEffect(() => { scene.environmentIntensity = env }, [scene, env])
+  return null
+}
+
+/** Source de lumière 3D (pénombre, obscurité). Chaude (torche, objet lumineux) : orange, scintille ; `shadow` : ombre portée. */
+function Lamp({ l, warm, k, shadow, tuiles }: { l: Light; warm: boolean; k: number; shadow: boolean; tuiles: boolean }) {
+  const ref = useRef<THREE.PointLight>(null)
+  const base = (4 + l.radius * 3) * k, reach = l.radius * 1.8 + 1
+  useFrame(({ clock }) => {
+    if (!warm || !ref.current) return
+    const t = clock.elapsedTime + l.x * 1.7 + l.y * 3.1 // déphasé par position : les flammes ne battent pas ensemble
+    ref.current.intensity = base * (1 + 0.06 * Math.sin(t * 9) + 0.04 * Math.sin(t * 23.7))
+  })
+  // ombre : cube de 512², near 0,4 (le verre d'une lanterne autour de la lumière ne bouche pas tout), far = portée
+  // hauteur de la flamme : TileDef.lightY (bougie, foyer, lustre), sinon 1,4 (torche posée, pion) ; x/y déjà décalés par lightSources (lightOff)
+  return <pointLight ref={ref} position={[l.x + 0.5, l.h ?? 1.4, l.y + 0.5]} color={warm ? (tuiles ? '#ff9a4a' : '#ffb46b') : '#cfd8ff'} intensity={base} distance={reach} decay={warm && tuiles ? 1.3 : 1.1}
+    castShadow={shadow} shadow-mapSize={[512, 512]} shadow-camera-near={0.4} shadow-camera-far={reach} shadow-radius={3} shadow-bias={-0.003} />
+}
+// shortcut: au plus 10 lumières et 2 ombres (halos lointains perdus, visibilité inchangée), relever si une grande taverne en manque et que le GPU suit
+const MAX_LAMPS = 10 // au-delà, les plus loin des pions sont éteintes en 3D (coût par fragment proportionnel au nombre de lumières)
+const LAMP_SHADOWS = 2 // ombres de lumières chaudes en tuiles (6 rendus de profondeur chacune par image)
+
 // 1 case = 1 unité ; la case (x, y) a son centre en (x + .5, 0, y + .5) dans le groupe carte.
 // ortho : même scène vue du dessus (vue 2D des cartes en tuiles) ; seuls la caméra et les contrôles changent.
 export function Map3D({ state, assets, me, selected, select, tool, onCell, ortho = false }: MapProps) {
@@ -138,6 +173,18 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell, ortho
     SHADE.shadeBox.value.set(-map.cols / 2 - m, -map.rows / 2 - m, map.cols + 2 * m, map.rows + 2 * m)
   }, [fog, shadeIn, map.cols, map.rows])
 
+  useLayoutEffect(() => { SHADE.shadeSat.value = tuiles ? 0.65 : 1 }, [tuiles])
+
+  // lumières 3D : un joueur n'a que celles des cases visibles (une lanterne sous le brouillard n'éclaire pas la zone révélée voisine) ;
+  // au plus MAX_LAMPS, celles dont le halo arrive le plus près des pions (distance − rayon : la cheminée passe avant une bougie plus proche).
+  // N'éclaire que l'ambiance : la visibilité reste le masque.
+  const near = (l: Light) => Math.min(Infinity, ...shown.map(t => Math.hypot(t.x - l.x, t.y - l.y))) - l.radius
+  const lamps = map.vision === 'jour' ? [] : lightSources(map, tokens)
+    .filter(l => isMj || isVisible(map, tokens, Math.round(l.x), Math.round(l.y)))
+    .sort((a, b) => near(a) - near(b)).slice(0, MAX_LAMPS)
+  const warmOf = (l: Light) => l.radius !== VISION[map.vision].radius // torche ou objet lumineux ; sinon vision propre d'un joueur (bleutée)
+  const shadowed = new Set(tuiles ? lamps.filter(warmOf).slice(0, LAMP_SHADOWS) : [])
+
   const span = Math.max(map.cols, map.rows)
   const movable = tokens.find(t => t.id === selected && (isMj || t.playerId === me.id))
   // glisser un token : aperçu local, un seul moveToken au relâchement
@@ -174,10 +221,12 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell, ortho
           : { position: scene ? [0, span * 0.4, map.rows / 2 + span * 0.6] : [0, span * 0.75, span * 0.7], fov: 45, far: 500 }}
         onPointerMissed={() => select(null)}>
         <color attach="background" args={['#05070b']} />
-        {/* modèles Kenney (couleurs claires) : moins de lumière que l'image d'une carte, sinon tout est délavé */}
-        <ambientLight intensity={ambient * (tuiles ? 0.7 : 1.6)} />
-        {/* ombres : une seule lumière portée, carte de 1024² cadrée sur la carte */}
-        <directionalLight position={[span, span * 2, span]} intensity={ambient * (tuiles ? 1.6 : 1.4)} castShadow shadow-mapSize={[1024, 1024]} shadow-bias={-0.0005}
+        {tuiles && <Ambiance env={ambient * 0.22} />}
+        {/* tuiles : ambiante basse (l'environnement fait le remplissage), soleil chaud plus bas (~36°), ombres plus longues et douces (2048², radius 4) */}
+        <ambientLight intensity={ambient * (tuiles ? 0.12 : 1.6)} />
+        <directionalLight position={tuiles ? [span * 1.3, span, span * 0.5] : [span, span * 2, span]} color={tuiles ? '#ffe9d0' : '#ffffff'}
+          intensity={ambient * (tuiles ? 2.2 : 1.4)} castShadow shadow-mapSize={tuiles ? [2048, 2048] : [1024, 1024]} shadow-bias={-0.0005}
+          shadow-normalBias={tuiles ? 0.03 : 0} shadow-radius={tuiles ? 4 : 1}
           shadow-camera-left={-span} shadow-camera-right={span} shadow-camera-top={span} shadow-camera-bottom={-span} shadow-camera-far={span * 5} />
         {ortho
           // vue de dessus : pas de rotation, glisser le fond = déplacer, molette = zoom vers le pointeur (zoomSpeed 3 : ×1,17 par événement molette ≈ un cran de Map2D)
@@ -228,7 +277,7 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell, ortho
           )}
           {tuiles && (
             <Tiles3D tiles={map.tiles ?? []} cols={map.cols} objects={shownObjects(map, tokens, isMj)} pawns={shown.map(t => (drag?.id === t.id ? drag : t))}
-              ghost={ghost && { ...ghost, ok: objectFits(map, ghost) }} />
+              ghost={ghost && { ...ghost, ok: objectFits(map, ghost) }} ortho={ortho} />
           )}
           {/* grille au-dessus des tuiles (plancher : 0,06), discrète en 3D */}
           <lineSegments geometry={grid} position-y={tuiles ? 0.07 : 0.01} raycast={() => null}>
@@ -243,9 +292,8 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell, ortho
             </mesh>
           )}
 
-          {map.vision !== 'jour' && lightSources(map, tokens).map((l, i) => (
-            <pointLight key={i} position={[l.x + 0.5, 1.4, l.y + 0.5]} color={l.radius !== VISION[map.vision].radius ? '#ffb46b' : '#cfd8ff'}
-              intensity={(4 + l.radius * 3) * (tuiles ? 0.3 : 1)} distance={l.radius * 1.8 + 1} decay={1.1} />
+          {lamps.map((l, i) => (
+            <Lamp key={i} l={l} warm={warmOf(l)} k={tuiles ? (warmOf(l) ? 0.45 : 0.3) : 1} shadow={shadowed.has(l)} tuiles={tuiles} />
           ))}
           {map.lights.filter(l => isMj || isVisible(map, tokens, l.x, l.y)).map((l, i) => (
             <mesh key={i} position={[l.x + 0.5, 0.35, l.y + 0.5]}>
@@ -326,6 +374,8 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell, ortho
           })}
         </group>
       </Canvas>
+      {/* tuiles : vignettage léger (voile CSS, pas de post-traitement), sous le HUD */}
+      {tuiles && <div className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(ellipse at center, transparent 45%, rgba(5,7,11,.65) 100%)' }} />}
     </div>
   )
 }

@@ -1,7 +1,7 @@
 # Données : fiches, extraction, Drive
 
 Code : `fiches/`, `scripts/extract-classes.mjs`, `src/data/classes.json` (généré), `importCharacter` dans `src/game/rules.ts`.
-Modèles 3D des cartes en tuiles : `scripts/kenney.mjs`, `public/kenney/` (généré), `src/game/tiles.ts` (catalogue `TILES`), `src/game/sampleVillage.ts`, `src/game/tiles.test.ts`.
+Modèles 3D des cartes en tuiles : `scripts/kenney.mjs` et `scripts/medieval.mjs`, `public/kenney/` et `public/medieval/` (générés), `src/game/tiles.ts` (catalogue `TILES`), `src/game/sampleVillage.ts`, `src/game/sampleTavern.ts`, `src/game/sampleAlley.ts`, `src/game/tiles.test.ts`.
 
 ## Sources Google Drive
 
@@ -70,7 +70,7 @@ Côté rendu : charger avec `import.meta.env.BASE_URL + def.file` ; un `.glb` ch
 
 `sampleVillage()` (`src/game/sampleVillage.ts`) : « Village de l'étage 1 », 24 × 18, fait à la main (place pavée et fontaine, 6 maisons, étals, lanternes, lac au sud avec ponton et barque).
 
-`src/game/tiles.test.ts` vérifie : ids uniques, fichiers présents dans `public/`, champs valides, et que `sampleVillage` n'utilise que des ids connus du bon `kind`, sans objet hors grille ni chevauchement.
+`src/game/tiles.test.ts` vérifie : ids uniques, fichiers présents dans `public/`, champs valides (dont `light`/`lightY`), et que chaque carte d'exemple (`sampleVillage`, `sampleTavern`, `sampleAlley`) n'utilise que des ids connus du bon `kind`, sans objet hors grille ni chevauchement, et que `cleanObjects` n'en refuse aucun.
 
 ### Ajouter un modèle
 
@@ -78,3 +78,103 @@ Côté rendu : charger avec `import.meta.env.BASE_URL + def.file` ; un `.glb` ch
 2. Ajouter une recette dans `RECIPES` de `scripts/kenney.mjs` : `one(pack, 'nom-kenney', { s, r, center })` ; `center: true` pour une pièce posée sur un bord, `r` pour remettre l'avant vers +z.
 3. Relancer `node scripts/kenney.mjs <dossier>` et vérifier la boîte affichée.
 4. Ajouter la ligne dans `TILES` (`w`/`d` = boîte arrondie en cases, `height` = y max), puis `npm test`.
+
+## Modèles 3D médiévaux (catégorie « Médiéval », ids `m-`)
+
+Style RPG médiéval terne et usé (SAO / Solo Leveling) : modèles texturés (couleur, normale, ORM), à côté des tuiles Kenney (couleurs unies, inchangées).
+
+| Source | Version | Licence | Page | Utilisé pour |
+|---|---|---|---|---|
+| Quaternius, Medieval Village MegaKit | Standard (gratuite) | CC0 | https://quaternius.com | murs, portes, fenêtres, toits, escaliers, poteaux, cheminée de toit |
+| Quaternius, Fantasy Props MegaKit | Standard (gratuite) | CC0 | https://quaternius.com | mobilier et accessoires (tonneaux, tables, chaises, bougies, lustre, lanternes, étals…) |
+| ambientCG (Lennart Demes) | 1K-JPG | CC0 | https://ambientcg.com | 10 sols : PavingStones070/133, WoodFloor043/051, Planks021, Ground037, Grass004, Rock030, Bricks074/075A ; UnevenBrick et plâtre des pièces générées |
+
+Les licences sont copiées dans `public/medieval/License-*.txt`.
+
+**`public/medieval/` est généré** : ne pas l'éditer. Relancer `node scripts/medieval.mjs <sources> <outils>` :
+- `<sources>` contient `quaternius/village/Medieval Village MegaKit[Standard]/`, `quaternius/props/` et `textures/x/<Nom>/` (dossiers ambientCG dézippés) ;
+- `<outils>` est un dossier **hors du dépôt** où `sharp` est installé (`npm i sharp --prefix <outils>`), pas une dépendance du projet.
+
+Le script vide et réécrit `public/medieval/`, puis affiche chaque modèle avec sa taille, sa boîte englobante et « roof » s'il a un nœud de toit. Il est déterministe : deux exécutions donnent les mêmes octets.
+
+**Poids** (budget ≤ 10 Mo) : 74 `.glb` = 6,0 Mo ; `textures/` = 62 JPEG, 2,5 Mo ; total `public/medieval/` 8,9 Mo.
+
+### Ce que fait le script
+
+- **Échelle : 1 case = 1 m = 1 unité.** Quaternius est en mètres : on le garde tel quel (échelle 1).
+  - Repères : module de mur 2 m × 3,12 m (2 cases), porte 2,1 m, table 0,8 m, tonneau 0,9 m, chaise 1,1 m.
+  - Un pion fait 0,95 m et une figurine au plus 1,6 m : un personnage a la taille d'un humain à côté d'une porte ou d'une table.
+- **Contrat de `scripts/kenney.mjs`** : origine au centre de l'empreinte, posé sur y = 0, avant vers +z (sud) à rot 0.
+  - Murs : face extérieure vers +z, épaisseur 0,4 centrée dans leur rangée de cases.
+  - Objets accrochés (lanterne murale, torche, bannière, étagère) : dos 0,1 au-delà du bord nord de leur case, face au sud. Posés au pied d'un mur, ils s'y accrochent.
+- **Textures partagées** : JPEG externes dans `public/medieval/textures/`, URI relative (`textures/X.jpg`), jamais embarquées ni dupliquées.
+  - Tailles : couleur 1024 (sols 512), normale 512, rugosité / ORM 256.
+  - **ORM** construit pour les sols ambientCG : R = occlusion, G = rugosité, B = 0. Le canal G est décalé pour une moyenne d'au moins `ROUGH_MIN` (0,8 : sols mats, variation gardée) ; les sources sortaient entre 0,26 (herbe, bois ciré) et 0,69. Le rendu ne force plus la rugosité.
+  - **Ternissement** (`GRADE`, saturation et luminosité baissées) : tuiles de toit, bois, plâtre, herbe, planches, dalles.
+- **Matériaux** :
+  - `metallicFactor` est toujours explicite : 1 pour les métaux du kit (`MI_Trim_Metal`, `MI_MetalOrnaments`), 0 partout ailleurs.
+  - `occlusionTexture` est déclarée dès qu'il y a un ORM, avec le même fichier que `metallicRoughnessTexture`.
+  - Pas d'alpha MASK.
+- **Nettoyage** : attributs `TEXCOORD_1`, `JOINTS_0` et `WEIGHTS_0` retirés (coffre figé fermé). Maillages, matériaux et textures dédupliqués par fichier.
+- **Pièces générées** (`quad`, `box`, `ring`, UV proportionnels au monde) :
+  - les 10 dalles de sol, 1 × 1, UV 0..1 ;
+  - murs de 1 case, angle (L), jonction en T, cheminée (mur de 3 cases et foyer en saillie), puits, tapis.
+- **Maisons** (`house`) assemblées en un seul `.glb` à partir des modules du Medieval Village :
+  - modules sur le pourtour, étirés pour couvrir le côté ; porte au milieu de la façade sud ; fenêtres en alternance ; poteaux d'angle ; plancher intérieur ;
+  - un niveau tous les 3 m ;
+  - toit `Roof_RoundTiles_4x4` (faîte le long du grand côté, débord d'environ 0,76 m), pignons et cheminée.
+  - Les six maisons :
+
+    | Id | Empreinte | Description |
+    |---|---|---|
+    | `m-maison-colombage` | 4 × 4 | plâtre à croisillons |
+    | `m-maison-pierre` | 4 × 3 | |
+    | `m-maison-etage` | 4 × 4 | pierre puis colombage, balcon |
+    | `m-maison-longue` | 6 × 4 | auvent |
+    | `m-grande-maison` | 6 × 5 | 2 niveaux |
+    | `m-masure` | 3 × 3 | |
+- **Nœud `roof`** : toit, pignons et cheminée de chaque maison sont regroupés sous un nœud enfant de la racine, nommé exactement `roof`. C'est le nom que le rendu masque en vue de dessus et à l'intérieur ; le renommer casse ce masquage.
+
+### Catalogue médiéval
+
+Ids `m-`, catégorie `medieval` (« Médiéval »), fichiers `medieval/<nom>.glb`.
+
+| Type | Entrées |
+|---|---|
+| Sols (`kind: 'sol'`) | 10 : pavés, dalles, plancher sombre, plancher clair, planches, terre, herbe, roche, briques, pierres irrégulières |
+| Structures | 16 : murs pierre / plâtre / colombage, avec ou sans fenêtre (2 cases), murs de 1 case, angle, T, porte ouverte / fermée, arche, escalier (2 × 5, on monte vers le nord), marches, clôture, grille |
+| Maisons | 6 (voir le tableau ci-dessus) |
+| Taverne | 6 : cheminée 3 × 2, comptoir, étagère à bouteilles, table garnie (chopes, assiettes, bougies), table, tapis 2 × 3 |
+| Mobilier et lumières | 36 |
+
+- `solid` sur les murs, les maisons et les objets pleins.
+- `light` sur : bougie, chandelier, chandelier sur pied, lustre, lanterne murale, lanterne sur poteau, torche, cheminée, table garnie.
+- **`lightY`** (nouveau champ optionnel de `TileDef`) : hauteur de la flamme en mètres, quand elle n'est pas à ~1,4. À utiliser à la place de la hauteur par défaut :
+
+  | Objet | `lightY` |
+  |---|---|
+  | bougie | 0,3 |
+  | chandelier de table | 0,5 |
+  | foyer | 0,5 |
+  | table garnie | 1,2 |
+  | chandelier sur pied | 1,3 |
+  | lanterne murale | 1,9 |
+  | torche | 1,9 |
+  | lanterne sur poteau | 2 |
+  | lustre | 2 |
+
+- La lanterne sur poteau a un bras qui déborde d'environ 0,8 vers +z ; les maisons débordent de leur toit. Le reste tient dans l'empreinte.
+
+Cartes d'exemple, faites à la main sans aléatoire :
+- `sampleTavern()` : « Taverne », 20 × 16. Murs de pierre, porte au sud, réserve au nord, comptoir en L avec étagères et tonneaux, cheminée à l'ouest avec tapis, 5 tables garnies, une table à bancs, 3 lustres, torches, escalier, coin de stockage.
+- `sampleAlley()` : « Allée du village », 28 × 18. Rue pavée sinueuse avec placette (puits, étals), 9 maisons, lanternes, forge, chariot dans une ruelle, jardin clos, clôtures.
+
+### Ajouter un modèle médiéval
+
+1. Trouver la pièce dans `glTF/` du kit et ajouter une recette dans `RECIPES` de `scripts/medieval.mjs` :
+   - `one('nom', P('Nom_Quaternius'), { r, s, p })` ;
+   - ou `{ out, parts: [...] }` pour un assemblage ; `group: 'roof'` pour une partie de toit.
+2. Relancer le script et lire la boîte affichée.
+3. Ajouter la ligne `m-` dans `TILES` : `w`/`d` = boîte arrondie, `height` = y max. Ajouter `light`/`lightY` pour une flamme.
+4. Lancer `npm test`.
+

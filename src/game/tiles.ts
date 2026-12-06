@@ -1,8 +1,8 @@
 /**
- * Catalogue des tuiles et objets 3D des cartes « en tuiles » (modèles Kenney CC0 servis depuis public/kenney/).
+ * Catalogue des tuiles et objets 3D des cartes « en tuiles » (modèles CC0 servis depuis public/kenney/ et public/medieval/).
  * Données pures : le moteur s'en sert pour valider les ids, l'UI pour charger et afficher les modèles.
  */
-export type TileCat = 'village' | 'nature' | 'chateau' | 'donjon'
+export type TileCat = 'village' | 'nature' | 'chateau' | 'donjon' | 'medieval'
 
 export interface TileDef {
   id: string // court et stable (sauvegardes) : ex. 'v-maison1'
@@ -16,6 +16,8 @@ export interface TileDef {
   rot: boolean // rotation par quarts de tour utile
   scale?: number; y?: number // correction d'échelle / de hauteur si le modèle ne tient pas pile dans ses cases
   light?: number // rayon de lumière en cases (lanterne, feu) : source de lumière comme une torche (vision.ts lightSources)
+  lightY?: number // hauteur de la flamme en unités (= m), si elle n'est pas à ~1,4 (bougie, foyer, lustre)
+  lightOff?: [number, number] // décalage (dx, dz) de la flamme depuis le centre de l'empreinte, avant rotation (lanterne murale, foyer)
   // Blocage des pions (reducer.ts blockedCells) : objet plein, sol d'eau, objet qui rend l'eau franchissable
   solid?: true; water?: true; bridge?: true
 }
@@ -119,6 +121,86 @@ export const TILES: TileDef[] = [
   { id: 'v-chaise', file: 'kenney/mini-dungeon/chair.glb', cat: 'village', label: 'Chaise', kind: 'objet', w: 1, d: 1, height: 0.5, cover: 'aucun', rot: true },
   { id: 'v-caisse', file: 'kenney/survival-kit/box.glb', cat: 'village', label: 'Caisse', kind: 'objet', w: 1, d: 1, height: 0.5, cover: 'partiel', rot: true, solid: true },
   { id: 'v-grande-caisse', file: 'kenney/survival-kit/box-large.glb', cat: 'village', label: 'Grande caisse', kind: 'objet', w: 1, d: 1, height: 0.5, cover: 'partiel', rot: true, solid: true },
+  // --- médiéval (Quaternius + ambientCG, scripts/medieval.mjs) : 1 case = 1 m ; module de mur = 2 cases, 3,1 m de haut ---
+  // sols : dalle 1 × 1 texturée (couleur, normale, ORM partagés)
+  { id: 'm-paves', file: 'medieval/sol-paves.glb', cat: 'medieval', label: 'Pavés', kind: 'sol', w: 1, d: 1, height: 0, cover: 'aucun', rot: false },
+  { id: 'm-dalles', file: 'medieval/sol-dalles.glb', cat: 'medieval', label: 'Dalles de pierre', kind: 'sol', w: 1, d: 1, height: 0, cover: 'aucun', rot: false },
+  { id: 'm-plancher', file: 'medieval/sol-plancher.glb', cat: 'medieval', label: 'Plancher sombre', kind: 'sol', w: 1, d: 1, height: 0, cover: 'aucun', rot: false },
+  { id: 'm-parquet', file: 'medieval/sol-parquet.glb', cat: 'medieval', label: 'Plancher clair', kind: 'sol', w: 1, d: 1, height: 0, cover: 'aucun', rot: false },
+  { id: 'm-planches', file: 'medieval/sol-planches.glb', cat: 'medieval', label: 'Planches', kind: 'sol', w: 1, d: 1, height: 0, cover: 'aucun', rot: false },
+  { id: 'm-terre', file: 'medieval/sol-terre.glb', cat: 'medieval', label: 'Terre battue', kind: 'sol', w: 1, d: 1, height: 0, cover: 'aucun', rot: false },
+  { id: 'm-herbe', file: 'medieval/sol-herbe.glb', cat: 'medieval', label: 'Herbe rase', kind: 'sol', w: 1, d: 1, height: 0, cover: 'aucun', rot: false },
+  { id: 'm-roche', file: 'medieval/sol-roche.glb', cat: 'medieval', label: 'Roche', kind: 'sol', w: 1, d: 1, height: 0, cover: 'aucun', rot: false },
+  { id: 'm-sol-brique', file: 'medieval/sol-brique.glb', cat: 'medieval', label: 'Sol de briques', kind: 'sol', w: 1, d: 1, height: 0, cover: 'aucun', rot: false },
+  { id: 'm-sol-pierre', file: 'medieval/sol-pierre.glb', cat: 'medieval', label: 'Dallage de pierres irrégulières', kind: 'sol', w: 1, d: 1, height: 0, cover: 'aucun', rot: false },
+  // murs : face extérieure vers +z, épaisseur 0,4 centrée dans la rangée ; jonctions générées (1 case) pour les angles et les T
+  { id: 'm-mur-pierre', file: 'medieval/mur-pierre.glb', cat: 'medieval', label: 'Mur de pierre', kind: 'objet', w: 2, d: 1, height: 3.1, cover: 'total', rot: true, solid: true },
+  { id: 'm-mur-pierre-fenetre', file: 'medieval/mur-pierre-fenetre.glb', cat: 'medieval', label: 'Mur de pierre avec fenêtre', kind: 'objet', w: 2, d: 1, height: 3.1, cover: 'total', rot: true, solid: true },
+  { id: 'm-mur-platre', file: 'medieval/mur-platre.glb', cat: 'medieval', label: 'Mur de plâtre', kind: 'objet', w: 2, d: 1, height: 3.1, cover: 'total', rot: true, solid: true },
+  { id: 'm-mur-colombage', file: 'medieval/mur-colombage.glb', cat: 'medieval', label: 'Mur à colombages et croisillons', kind: 'objet', w: 2, d: 1, height: 3.1, cover: 'total', rot: true, solid: true },
+  { id: 'm-mur-platre-fenetre', file: 'medieval/mur-platre-fenetre.glb', cat: 'medieval', label: 'Mur de plâtre avec fenêtre', kind: 'objet', w: 2, d: 1, height: 3.1, cover: 'total', rot: true, solid: true },
+  { id: 'm-mur-pierre-1', file: 'medieval/mur-pierre-1.glb', cat: 'medieval', label: 'Mur de pierre (1 case)', kind: 'objet', w: 1, d: 1, height: 3.1, cover: 'total', rot: true, solid: true },
+  { id: 'm-mur-platre-1', file: 'medieval/mur-platre-1.glb', cat: 'medieval', label: 'Mur de plâtre (1 case)', kind: 'objet', w: 1, d: 1, height: 3.1, cover: 'total', rot: true, solid: true },
+  { id: 'm-angle', file: 'medieval/angle.glb', cat: 'medieval', label: 'Angle de mur (pierre)', kind: 'objet', w: 1, d: 1, height: 3.1, cover: 'total', rot: true, solid: true },
+  { id: 'm-mur-t', file: 'medieval/mur-t.glb', cat: 'medieval', label: 'Mur en T (pierre)', kind: 'objet', w: 1, d: 1, height: 3.1, cover: 'total', rot: true, solid: true },
+  { id: 'm-porte', file: 'medieval/porte.glb', cat: 'medieval', label: 'Porte ouverte', kind: 'objet', w: 1, d: 1, height: 3.1, cover: 'aucun', rot: true },
+  { id: 'm-porte-fermee', file: 'medieval/porte-fermee.glb', cat: 'medieval', label: 'Porte fermée', kind: 'objet', w: 1, d: 1, height: 3.1, cover: 'total', rot: true, solid: true },
+  { id: 'm-arche', file: 'medieval/arche.glb', cat: 'medieval', label: 'Arche de bois', kind: 'objet', w: 2, d: 1, height: 3, cover: 'aucun', rot: true },
+  { id: 'm-escalier', file: 'medieval/escalier.glb', cat: 'medieval', label: 'Escalier intérieur (monte vers le nord)', kind: 'objet', w: 2, d: 5, height: 3, cover: 'partiel', rot: true },
+  { id: 'm-marches', file: 'medieval/marches.glb', cat: 'medieval', label: 'Marches de pierre', kind: 'objet', w: 2, d: 2, height: 1.2, cover: 'aucun', rot: true },
+  { id: 'm-cloture', file: 'medieval/cloture.glb', cat: 'medieval', label: 'Clôture de bois', kind: 'objet', w: 2, d: 1, height: 0.8, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-grille', file: 'medieval/grille.glb', cat: 'medieval', label: 'Grille de fer', kind: 'objet', w: 2, d: 1, height: 2, cover: 'partiel', rot: true, solid: true },
+  // maisons assemblées (porte au sud à rot 0) ; toit, pignons et cheminée sous le nœud 'roof' (masquable)
+  { id: 'm-maison-colombage', file: 'medieval/maison-colombage.glb', cat: 'medieval', label: 'Maison à colombages', kind: 'objet', w: 4, d: 4, height: 7.4, cover: 'total', rot: true, solid: true },
+  { id: 'm-maison-pierre', file: 'medieval/maison-pierre.glb', cat: 'medieval', label: 'Maison de pierre', kind: 'objet', w: 4, d: 3, height: 6.2, cover: 'total', rot: true, solid: true },
+  { id: 'm-maison-etage', file: 'medieval/maison-etage.glb', cat: 'medieval', label: 'Maison à étage et balcon', kind: 'objet', w: 4, d: 4, height: 10.4, cover: 'total', rot: true, solid: true },
+  { id: 'm-maison-longue', file: 'medieval/maison-longue.glb', cat: 'medieval', label: 'Longère à auvent', kind: 'objet', w: 6, d: 4, height: 7.4, cover: 'total', rot: true, solid: true },
+  { id: 'm-grande-maison', file: 'medieval/grande-maison.glb', cat: 'medieval', label: 'Grande maison à étage', kind: 'objet', w: 6, d: 5, height: 10.4, cover: 'total', rot: true, solid: true },
+  { id: 'm-masure', file: 'medieval/masure.glb', cat: 'medieval', label: 'Masure', kind: 'objet', w: 3, d: 3, height: 6.4, cover: 'total', rot: true, solid: true },
+  // taverne
+  { id: 'm-cheminee', file: 'medieval/cheminee.glb', cat: 'medieval', label: 'Cheminée (mur et foyer)', kind: 'objet', w: 3, d: 2, height: 3.1, cover: 'total', rot: true, light: 6, lightY: 0.5, lightOff: [0, 0.5], solid: true },
+  { id: 'm-comptoir', file: 'medieval/comptoir.glb', cat: 'medieval', label: 'Comptoir', kind: 'objet', w: 2, d: 1, height: 1.1, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-etagere-bouteilles', file: 'medieval/etagere-bouteilles.glb', cat: 'medieval', label: 'Étagère à bouteilles (contre un mur au nord)', kind: 'objet', w: 2, d: 1, height: 2.4, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-table-garnie', file: 'medieval/table-garnie.glb', cat: 'medieval', label: 'Table garnie (chopes, assiettes, bougies)', kind: 'objet', w: 2, d: 1, height: 1.3, cover: 'partiel', rot: true, light: 2, lightY: 1.2, solid: true },
+  { id: 'm-table', file: 'medieval/table.glb', cat: 'medieval', label: 'Table', kind: 'objet', w: 2, d: 1, height: 0.8, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-tapis', file: 'medieval/tapis.glb', cat: 'medieval', label: 'Tapis', kind: 'objet', w: 2, d: 3, height: 0, cover: 'aucun', rot: true },
+  // mobilier et accessoires (accrochés : dos au bord nord de la case à rot 0)
+  { id: 'm-tonneau', file: 'medieval/tonneau.glb', cat: 'medieval', label: 'Tonneau', kind: 'objet', w: 1, d: 1, height: 0.9, cover: 'partiel', rot: false, solid: true },
+  { id: 'm-tonneau-pommes', file: 'medieval/tonneau-pommes.glb', cat: 'medieval', label: 'Tonneau de pommes', kind: 'objet', w: 1, d: 1, height: 0.9, cover: 'partiel', rot: false, solid: true },
+  { id: 'm-tonneaux-support', file: 'medieval/tonneaux-support.glb', cat: 'medieval', label: 'Tonneaux sur chevalet', kind: 'objet', w: 2, d: 1, height: 1.3, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-chaise', file: 'medieval/chaise.glb', cat: 'medieval', label: 'Chaise', kind: 'objet', w: 1, d: 1, height: 1.1, cover: 'aucun', rot: true },
+  { id: 'm-tabouret', file: 'medieval/tabouret.glb', cat: 'medieval', label: 'Tabouret', kind: 'objet', w: 1, d: 1, height: 0.6, cover: 'aucun', rot: false },
+  { id: 'm-banc', file: 'medieval/banc.glb', cat: 'medieval', label: 'Banc', kind: 'objet', w: 3, d: 1, height: 0.5, cover: 'aucun', rot: true },
+  { id: 'm-chope', file: 'medieval/chope.glb', cat: 'medieval', label: 'Chope', kind: 'objet', w: 1, d: 1, height: 0.2, cover: 'aucun', rot: true },
+  { id: 'm-bouteille', file: 'medieval/bouteille.glb', cat: 'medieval', label: 'Bouteille', kind: 'objet', w: 1, d: 1, height: 0.4, cover: 'aucun', rot: false },
+  { id: 'm-bougie', file: 'medieval/bougie.glb', cat: 'medieval', label: 'Bougie', kind: 'objet', w: 1, d: 1, height: 0.3, cover: 'aucun', rot: false, light: 2, lightY: 0.3 },
+  { id: 'm-chandelier-table', file: 'medieval/chandelier-table.glb', cat: 'medieval', label: 'Chandelier (petit)', kind: 'objet', w: 1, d: 1, height: 0.5, cover: 'aucun', rot: true, light: 3, lightY: 0.5 },
+  { id: 'm-chandelier', file: 'medieval/chandelier.glb', cat: 'medieval', label: 'Chandelier sur pied', kind: 'objet', w: 1, d: 1, height: 1.3, cover: 'aucun', rot: false, light: 4, lightY: 1.3 },
+  { id: 'm-lustre', file: 'medieval/lustre.glb', cat: 'medieval', label: 'Lustre (suspendu)', kind: 'objet', w: 1, d: 1, height: 3, cover: 'aucun', rot: false, light: 6, lightY: 2 },
+  { id: 'm-lanterne-murale', file: 'medieval/lanterne-murale.glb', cat: 'medieval', label: 'Lanterne murale', kind: 'objet', w: 1, d: 1, height: 2.4, cover: 'aucun', rot: true, light: 5, lightY: 1.9, lightOff: [0, -0.4] },
+  { id: 'm-lanterne-poteau', file: 'medieval/lanterne-poteau.glb', cat: 'medieval', label: 'Lanterne sur poteau', kind: 'objet', w: 1, d: 1, height: 2.9, cover: 'aucun', rot: true, light: 5, lightY: 2, solid: true },
+  { id: 'm-torche', file: 'medieval/torche.glb', cat: 'medieval', label: 'Torche murale', kind: 'objet', w: 1, d: 1, height: 2, cover: 'aucun', rot: true, light: 4, lightY: 1.9, lightOff: [0, -0.4] },
+  { id: 'm-banniere', file: 'medieval/banniere.glb', cat: 'medieval', label: 'Bannière (contre un mur)', kind: 'objet', w: 1, d: 1, height: 3.4, cover: 'aucun', rot: true },
+  { id: 'm-caisse', file: 'medieval/caisse.glb', cat: 'medieval', label: 'Caisse', kind: 'objet', w: 1, d: 1, height: 0.9, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-caisses', file: 'medieval/caisses.glb', cat: 'medieval', label: 'Caisses empilées', kind: 'objet', w: 1, d: 1, height: 1.6, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-cagette-pommes', file: 'medieval/cagette-pommes.glb', cat: 'medieval', label: 'Cagette de pommes', kind: 'objet', w: 1, d: 1, height: 0.3, cover: 'aucun', rot: true },
+  { id: 'm-cagette-carottes', file: 'medieval/cagette-carottes.glb', cat: 'medieval', label: 'Cagette de carottes', kind: 'objet', w: 1, d: 1, height: 0.4, cover: 'aucun', rot: true },
+  { id: 'm-sac', file: 'medieval/sac.glb', cat: 'medieval', label: 'Sac de grain', kind: 'objet', w: 1, d: 1, height: 0.8, cover: 'aucun', rot: true },
+  { id: 'm-seau', file: 'medieval/seau.glb', cat: 'medieval', label: 'Seau', kind: 'objet', w: 1, d: 1, height: 0.3, cover: 'aucun', rot: false },
+  { id: 'm-chaudron', file: 'medieval/chaudron.glb', cat: 'medieval', label: 'Chaudron', kind: 'objet', w: 1, d: 1, height: 0.8, cover: 'partiel', rot: false, solid: true },
+  { id: 'm-coffre', file: 'medieval/coffre.glb', cat: 'medieval', label: 'Coffre', kind: 'objet', w: 1, d: 1, height: 0.7, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-lit', file: 'medieval/lit.glb', cat: 'medieval', label: 'Lit', kind: 'objet', w: 2, d: 3, height: 0.8, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-bibliotheque', file: 'medieval/bibliotheque.glb', cat: 'medieval', label: 'Bibliothèque', kind: 'objet', w: 2, d: 1, height: 2.5, cover: 'total', rot: true, solid: true },
+  { id: 'm-enclume', file: 'medieval/enclume.glb', cat: 'medieval', label: 'Enclume', kind: 'objet', w: 1, d: 1, height: 1.1, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-meule', file: 'medieval/meule.glb', cat: 'medieval', label: 'Meule à aiguiser', kind: 'objet', w: 1, d: 1, height: 1.2, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-ratelier', file: 'medieval/ratelier.glb', cat: 'medieval', label: 'Râtelier d\'armes', kind: 'objet', w: 2, d: 1, height: 1.1, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-mannequin', file: 'medieval/mannequin.glb', cat: 'medieval', label: 'Mannequin d\'entraînement', kind: 'objet', w: 1, d: 1, height: 1.9, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-vase', file: 'medieval/vase.glb', cat: 'medieval', label: 'Vase', kind: 'objet', w: 1, d: 1, height: 0.5, cover: 'aucun', rot: false },
+  { id: 'm-jarre', file: 'medieval/jarre.glb', cat: 'medieval', label: 'Jarre', kind: 'objet', w: 1, d: 1, height: 0.5, cover: 'aucun', rot: false },
+  { id: 'm-etal', file: 'medieval/etal.glb', cat: 'medieval', label: 'Étal de marché', kind: 'objet', w: 2, d: 1, height: 2.6, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-etal-charrette', file: 'medieval/etal-charrette.glb', cat: 'medieval', label: 'Charrette-étal', kind: 'objet', w: 3, d: 1, height: 2.6, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-chariot', file: 'medieval/chariot.glb', cat: 'medieval', label: 'Chariot', kind: 'objet', w: 2, d: 4, height: 1.5, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-puits', file: 'medieval/puits.glb', cat: 'medieval', label: 'Puits', kind: 'objet', w: 2, d: 2, height: 3, cover: 'partiel', rot: true, solid: true },
 ]
 
 export const TILE: Record<string, TileDef> = Object.fromEntries(TILES.map(t => [t.id, t]))

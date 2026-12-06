@@ -70,7 +70,8 @@ const MODELS: Record<PropKind, { h: number; pieces: Piece[] }> = {
  * du masque `shadeCanvas` à sa position monde (x, z), comme le plan posé au sol, mais sur toute la hauteur (toits compris).
  * Uniforms partagés par tous les matériaux patchés, réglés par Map3D : `shadeBox` = coin monde (x, z) et taille du masque.
  */
-export const SHADE = { shadeMap: { value: null as THREE.Texture | null }, shadeBox: { value: new THREE.Vector4() }, shadeOn: { value: 0 } }
+// `shadeSat` : saturation du décor (1 = inchangé ; < 1 en tuiles : teinte terne et légèrement chaude, pions et étiquettes non patchés restent vifs)
+export const SHADE = { shadeMap: { value: null as THREE.Texture | null }, shadeBox: { value: new THREE.Vector4() }, shadeOn: { value: 0 }, shadeSat: { value: 1 } }
 export function shadePatch(s: { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }) {
   Object.assign(s.uniforms, SHADE)
   s.vertexShader = 'varying vec2 vShadeXZ;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
@@ -80,8 +81,9 @@ export function shadePatch(s: { uniforms: Record<string, THREE.IUniform>; vertex
     #endif
     vShadeXZ = (modelMatrix * shadeP).xz;`)
   // après la conversion de couleur : même mélange que le plan transparent du masque
-  s.fragmentShader = 'uniform sampler2D shadeMap;\nuniform vec4 shadeBox;\nuniform float shadeOn;\nvarying vec2 vShadeXZ;\n'
+  s.fragmentShader = 'uniform sampler2D shadeMap;\nuniform vec4 shadeBox;\nuniform float shadeOn;\nuniform float shadeSat;\nvarying vec2 vShadeXZ;\n'
     + s.fragmentShader.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>
+    gl_FragColor.rgb = mix(vec3(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114))) * vec3(1.06, 1.0, 0.88), gl_FragColor.rgb, shadeSat);
     if (shadeOn > 0.5) {
       vec2 shadeUv = (vShadeXZ - shadeBox.xy) / shadeBox.zw;
       vec4 shadeC = texture2D(shadeMap, vec2(shadeUv.x, 1.0 - shadeUv.y));

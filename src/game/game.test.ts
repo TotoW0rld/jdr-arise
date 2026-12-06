@@ -374,3 +374,14 @@ test('lightSources : lanternes et feux posés en objets éclairent (TileDef.ligh
   expect(lightSources(m, []).map(l => [l.x, l.y, l.radius])).toEqual([[1, 1, TILE['v-lanterne'].light], [8, 8, TILE['n-feu'].light]])
   expect([isVisible(m, [], 1 + 4, 1), isVisible(m, [], 1, 1 + 6)]).toEqual([true, false])
 })
+
+test('lightSources : hauteur (lightY) et décalage (lightOff) tourné avec l\'objet', () => {
+  let s = setup()
+  s = run(s, 'host', { type: 'addMap', name: 'Taverne', imageId: null, cols: 10, rows: 10, mode: 'tuiles',
+    objects: [0, 1, 2, 3].map(rot => ({ x: 2 * rot, y: 0, id: 'm-lanterne-murale', rot })).concat({ x: 0, y: 5, id: 'm-cheminee', rot: 0 }) })
+  const l = lightSources(s.maps[1], [])
+  // dos au nord à rot 0 ; rot 1 = face à l'ouest, dos à l'est
+  expect(l.slice(0, 4).map(l => [l.x, l.y].map(v => +v.toFixed(2)))).toEqual([[0, -0.4], [2.4, 0], [4, 0.4], [5.6, 0]])
+  expect(l[0].h).toBe(1.9)
+  expect([l[4].x, l[4].y, l[4].h]).toEqual([1, 6, 0.5]) // foyer : rangée avant (sud) de la cheminée 3 × 2
+})

@@ -40,14 +40,22 @@ function Floor({ id, cells, cols }: { id: string; cells: number[]; cols: number 
   const parts = useMemo(() => {
     scene.updateMatrixWorld(true)
     const out: THREE.Mesh[] = []
-    scene.traverse(m => { if (m instanceof THREE.Mesh) out.push(m) })
+    scene.traverse(m => {
+      if (!(m instanceof THREE.Mesh)) return
+      out.push(m)
+      // sols texturés (PBR) vus en biais : filtrage anisotrope, sinon flous dès quelques cases (three le borne au maximum du GPU)
+      for (const t of Object.values(m.material as THREE.Material)) if (t instanceof THREE.Texture) t.anisotropy = 8
+    })
     return out
   }, [scene])
   return <>{parts.map((m, i) => <FloorPart key={i} mesh={m} cells={cells} cols={cols} />)}</>
 }
 
-/** Modèle cloné (géométries et matériaux partagés avec le cache useGLTF). `material` : remplace chaque matériau (fantôme). */
-function Model({ id, material }: { id: string; material?: (m: THREE.Material) => THREE.Material }) {
+/**
+ * Modèle cloné (géométries et matériaux partagés avec le cache useGLTF). `material` : remplace chaque matériau (fantôme).
+ * `roofless` : cache les nœuds nommés `roof` du .glb (convention du pack médiéval, docs/donnees.md) pour voir dedans.
+ */
+function Model({ id, material, roofless = false }: { id: string; material?: (m: THREE.Material) => THREE.Material; roofless?: boolean }) {
   const { scene } = useGLTF(urlOf(id))
   const obj = useMemo(() => {
     const c = scene.clone()
@@ -59,6 +67,8 @@ function Model({ id, material }: { id: string; material?: (m: THREE.Material) =>
     })
     return c
   }, [scene, material])
+  // nom exact (GLTFLoader suffixe les doublons : roof_1) ; les toits Kenney (« roof-high-point ») restent affichés : maisons vides dedans
+  useLayoutEffect(() => obj.traverse(m => { if (/^roof(_\d+)?$/.test(m.name)) m.visible = !roofless }), [obj, roofless])
   return <primitive object={obj} />
 }
 
@@ -97,9 +107,10 @@ const GHOST = [ghostOf(false), ghostOf(true)]
  * Les objets passent par `useFade` (estompés quand ils cachent un pion), comme le décor Props3D.
  * shortcut: objets non instanciés (un clone par objet, pour l'estompage individuel), instancier si une carte dépasse quelques centaines d'objets.
  */
-export function Tiles3D({ tiles, cols, objects, pawns, ghost }: {
+export function Tiles3D({ tiles, cols, objects, pawns, ghost, ortho = false }: {
   tiles: string[]; cols: number; objects: MapObject[]; pawns: { x: number; y: number }[]
   ghost?: (MapObject & { ok: boolean }) | null
+  ortho?: boolean // vue de dessus : toits toujours cachés
 }) {
   const floors = useMemo(() => {
     const by = new Map<string, number[]>()
@@ -115,15 +126,20 @@ export function Tiles3D({ tiles, cols, objects, pawns, ghost }: {
         return <Guard key={id} fallback={gray}><Suspense fallback={gray}><Floor id={id} cells={cells} cols={cols} /></Suspense></Guard>
       })}
       <group ref={root}>
-        {objects.map(o => (
-          <Placed key={`${o.x},${o.y},${o.id},${o.rot}`} o={o}>
-            <Guard fallback={<Block id={o.id} />}><Suspense fallback={<Block id={o.id} />}><Model id={o.id} /></Suspense></Guard>
-          </Placed>
-        ))}
+        {objects.map(o => {
+          // toit caché en vue de dessus, ou en 3D quand un pion affiché est dans l'empreinte (on voit l'intérieur)
+          const [w, d] = footprint(o)
+          const open = ortho || pawns.some(p => p.x >= o.x && p.x < o.x + w && p.y >= o.y && p.y < o.y + d)
+          return (
+            <Placed key={`${o.x},${o.y},${o.id},${o.rot}`} o={o}>
+              <Guard fallback={<Block id={o.id} />}><Suspense fallback={<Block id={o.id} />}><Model id={o.id} roofless={open} /></Suspense></Guard>
+            </Placed>
+          )
+        })}
       </group>
       {ghost && TILE[ghost.id] && (
         <Placed o={ghost}>
-          <Guard key={ghost.id} fallback={null}><Suspense fallback={null}><Model id={ghost.id} material={GHOST[+ghost.ok]} /></Suspense></Guard>
+          <Guard key={ghost.id} fallback={null}><Suspense fallback={null}><Model id={ghost.id} material={GHOST[+ghost.ok]} roofless={ortho} /></Suspense></Guard>
         </Placed>
       )}
     </>

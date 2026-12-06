@@ -27,6 +27,8 @@ Tour actif (initiative, carte) : `#ffd166` (`TURN_COLOR` dans `src/ui/map.ts`). 
 
 Décor de carte (mêmes teintes en 2D `Map2D.tsx` `PROP_ICON` et en 3D `Decor3D.tsx`) : feuillage `#2f6b3a` / `#3d8a4a`, tronc `#5a3d26`, rocher `#7a7f87`, pierre de muret `#8a8478`, bois de caisse `#8b5a2b`, mur `#5c6270`, colonne `#b9b4a8`, eau `#3f9bd6` (45 % en 2D, 50 % en 3D), bout de bûche `#a07850`, buisson rouge `#b8433a` (sur feuillage `#2f6b3a`). Liseré de couvert en 2D : or (`gold`) à 75 %, pointillé = partiel, plein = total. Sol neutre du mode scène 3D : `#1a1f29`.
 
+Ambiance des cartes en tuiles (3D et vue de dessus, `Map3D.tsx`, détail et valeurs dans `carte.md`) : médiéval terne et usé. Décor désaturé (65 % de la saturation, vers un gris chaud `(1,06 ; 1 ; 0,88)`), pions et étiquettes restent vifs. Soleil bas et chaud `#ffe9d0`, ombres longues et douces. Nuit : lanternes, bougies et feux orange `#ff9a4a` qui scintillent, vision des joueurs bleutée `#cfd8ff`. Vignettage léger vers le fond `#05070b`.
+
 ### Teinte de classe
 
 `--accent` est posé sur la racine de `Game.tsx` à partir de `CLASSES[classId].accent` (extrait de la fiche) : Assassin `#ff6b35`, Guerrier `#e8a020`, Healer `#00e896`, Magicien `#00d4ff`, Ranger `#7fff6b`. `--color-accent` est déclaré dans `@theme inline` pour que `text-accent`, `border-accent`… suivent cette variable.

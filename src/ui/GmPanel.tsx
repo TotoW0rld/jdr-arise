@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { activeMap, tokenHp, tokenName } from '../game/reducer'
 import { uid } from '../game/rules'
 import { sampleVillage } from '../game/sampleVillage'
+import { sampleTavern } from '../game/sampleTavern'
+import { sampleAlley } from '../game/sampleAlley'
 import { TILE, TILES, type TileCat, type TileDef } from '../game/tiles'
 import { PROPS, SLOTS, VISION, type GameState, type MapMode, type MapProp, type Player, type PropKind, type Slot, type Vision } from '../game/types'
 import { addAsset, currentSave, dispatch, useSession } from '../net/session'
@@ -15,7 +17,7 @@ const Field = ({ label, children, className = '' }: { label: string; children: R
   <label className={`block ${className}`}><span className="label">{label}</span>{children}</label>
 )
 
-const TILE_CATS: [TileCat, string][] = [['village', 'Village'], ['nature', 'Nature'], ['chateau', 'Château'], ['donjon', 'Donjon']]
+const TILE_CATS: [TileCat, string][] = [['medieval', 'Médiéval'], ['village', 'Village'], ['nature', 'Nature'], ['chateau', 'Château'], ['donjon', 'Donjon']]
 const COVER_MARK = { aucun: '', partiel: ' ◐', total: ' ●' }
 /** Quart de tour suivant de l'objet en main (si son modèle se tourne). */
 const rotated = (t: Tool): Tool => (t.kind === 'object' && TILE[t.id]?.rot ? { ...t, rot: (t.rot + 1) % 4 } : t)
@@ -134,7 +136,7 @@ function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool
   const propTool = (prop: PropKind | null): Tool => (propOn(prop) ? { kind: 'move' } : { kind: 'prop', prop })
   const mode = map.mode ?? 'grille'
   const tuiles = mode === 'tuiles'
-  const [cat, setCat] = useState<TileCat>('village')
+  const [cat, setCat] = useState<TileCat>('medieval')
   const [size, setSize] = useState({ cols: 24, rows: 18 })
   const clampSize = (n: number) => Math.min(80, Math.max(4, Math.round(n) || 4))
   const tileOn = (t: TileDef) => (t.kind === 'sol' ? tool.kind === 'tile' : tool.kind === 'object') && 'id' in tool && tool.id === t.id
@@ -183,6 +185,8 @@ function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool
           </div>
           <Btn className="w-full" onClick={() => dispatch({ type: 'addMap', name: `Carte ${state.maps.length + 1}`, imageId: null, cols: clampSize(size.cols), rows: clampSize(size.rows), mode: 'tuiles', tiles: [] })}>Nouvelle carte en tuiles</Btn>
           <Btn className="w-full" onClick={() => dispatch({ type: 'addMap', ...sampleVillage(), imageId: null, mode: 'tuiles' })}>Village de l'étage 1 (exemple)</Btn>
+          <Btn className="w-full" onClick={() => dispatch({ type: 'addMap', ...sampleTavern(), imageId: null, mode: 'tuiles' })}>Taverne (exemple)</Btn>
+          <Btn className="w-full" onClick={() => dispatch({ type: 'addMap', ...sampleAlley(), imageId: null, mode: 'tuiles' })}>Allée du village (exemple)</Btn>
         </div>
         {error && <p role="alert" className="text-hp text-sm mt-1">{error}</p>}
       </div>
@@ -208,7 +212,7 @@ function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool
       {tuiles && (
         <div>
           <div className="label mb-1">Palette</div>
-          <div className="grid grid-cols-4 gap-px" role="tablist" aria-label="Catégorie de tuiles">
+          <div className="grid grid-cols-5 gap-px" role="tablist" aria-label="Catégorie de tuiles">
             {TILE_CATS.map(([c, l]) => <Btn key={c} role="tab" aria-selected={cat === c} on={cat === c} className="px-0! text-[11px]!" onClick={() => setCat(c)}>{l}</Btn>)}
           </div>
           {(['sol', 'objet'] as const).map(kind => (

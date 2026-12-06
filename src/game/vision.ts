@@ -3,7 +3,7 @@ import { VISION, type MapDef, type Token } from './types'
 
 export const newRevealed = (cols: number, rows: number, on: boolean) => (on ? '1' : '0').repeat(cols * rows)
 
-export type Light = { x: number; y: number; radius: number }
+export type Light = { x: number; y: number; radius: number; h?: number } // h : hauteur de la flamme en 3D (TileDef.lightY)
 /** Largeur (en cases) du dégradé au bord d'une lumière, centré sur son rayon. */
 export const LIGHT_EDGE = 1.5
 
@@ -13,8 +13,10 @@ export function lightSources(map: MapDef, tokens: Token[]): Light[] {
   return [
     ...map.lights,
     ...(map.objects ?? []).filter(o => TILE[o.id]?.light).map(o => {
-      const { w, d, light } = TILE[o.id], [w2, d2] = o.rot % 2 ? [d, w] : [w, d]
-      return { x: o.x + (w2 - 1) / 2, y: o.y + (d2 - 1) / 2, radius: light! }
+      const { w, d, light, lightY, lightOff: [dx, dz] = [0, 0] } = TILE[o.id], [w2, d2] = o.rot % 2 ? [d, w] : [w, d]
+      // décalage tourné comme le modèle (quart de tour horaire vu de dessus : (dx, dz) → (−dz, dx))
+      const [ox, oz] = [[dx, dz], [-dz, dx], [-dx, -dz], [dz, -dx]][o.rot % 4]
+      return { x: o.x + (w2 - 1) / 2 + ox, y: o.y + (d2 - 1) / 2 + oz, radius: light!, h: lightY }
     }),
     ...tokens.filter(t => t.mapId === map.id && (t.light > 0 || t.playerId))
       .map(t => ({ x: t.x, y: t.y, radius: t.playerId ? Math.max(base, t.light) : t.light })),
