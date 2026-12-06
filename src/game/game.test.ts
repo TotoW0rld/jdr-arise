@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest'
-import { blockedCells, cleanObjects, fitSize, initialState, objectCells, reduce, viewFor, type Action } from './reducer'
+import { blockedCells, cleanObjects, cleanZones, fitSize, initialState, objectCells, reduce, viewFor, type Action } from './reducer'
 import { gainXp, importCharacter, maxHp, maxMp, newCharacter, rollDice, unlockedSkills } from './rules'
 import { TILE } from './tiles'
 import { CLASSES, type GameState } from './types'
-import { isVisible, lightAt, lightSources } from './vision'
+import { isVisible, lightAt, lightSources, lockedCells, mapZones, zoneGrid } from './vision'
 
 const run = (s: GameState, actor: string, ...actions: Action[]) => actions.reduce((st, a) => reduce(st, a, actor), s)
 function setup() {
@@ -384,4 +384,98 @@ test('lightSources : hauteur (lightY) et décalage (lightOff) tourné avec l\'ob
   expect(l.slice(0, 4).map(l => [l.x, l.y].map(v => +v.toFixed(2)))).toEqual([[0, -0.4], [2.4, 0], [4, 0.4], [5.6, 0]])
   expect(l[0].h).toBe(1.9)
   expect([l[4].x, l[4].y, l[4].h]).toEqual([1, 6, 0.5]) // foyer : rangée avant (sud) de la cheminée 3 × 2
+})
+
+// ─── exploration par zones ───
+/** setup() + carte 40×20 en exploration (blocs auto 16×16) activée : p1 démarre au centre (20, 10). */
+function exploreSetup() {
+  let s = run(setup(), 'host', { type: 'addMap', name: 'Ville', imageId: null, cols: 40, rows: 20, explore: true })
+  s = run(s, 'host', { type: 'setActiveMap', id: s.maps[1].id })
+  return { s, map: (st: GameState) => st.maps[1], p1: s.tokens.find(t => t.playerId === 'p1')!.id }
+}
+
+test('zones : blocs automatiques, zones manuelles (chevauchement : la première gagne), rien sans explore', () => {
+  const s = initialState('T', 'h'), base = { ...s.maps[0], cols: 40, rows: 20 }
+  expect(mapZones(base)).toEqual([])
+  expect(lockedCells(base)).toBeNull()
+  expect(mapZones({ ...base, explore: true }).map(z => z.id)).toEqual(['b0-0', 'b1-0', 'b2-0', 'b0-1', 'b1-1', 'b2-1'])
+  const g = zoneGrid({ ...base, cols: 10, rows: 10, explore: true, zones: [{ id: 'a', name: 'A', rects: [[0, 0, 5, 5]] }, { id: 'b', name: 'B', rects: [[3, 3, 5, 5]] }] })
+  expect([g[44], g[66], g[99]]).toEqual([0, 1, -1])
+})
+
+test('zones : cleanZones rogne, retire doublons, vides et hors grille, limite le nombre', () => {
+  const z = cleanZones([
+    { id: 'a', name: '', rects: [[-2, -2, 5, 5], [50, 50, 2, 2], [1, 1, 0, 3], [1, 1, 1.5, 1]] },
+    { id: 'a', name: 'Doublon', rects: [[0, 0, 1, 1]] },
+    { id: '', name: 'Sans id', rects: [[0, 0, 1, 1]] },
+    { id: 'dehors', name: 'D', rects: [[20, 0, 2, 2]] },
+    { id: 'b', name: 'x'.repeat(60), rects: Array.from({ length: 40 }, (_, i) => [i % 10, 0, 1, 1]) },
+  ], 10, 10)
+  expect(z.map(z => z.id)).toEqual(['a', 'b'])
+  expect(z[0]).toEqual({ id: 'a', name: 'a', rects: [[0, 0, 3, 3]] })
+  expect([z[1].name.length, z[1].rects.length]).toEqual([40, 32])
+  expect(cleanZones(Array.from({ length: 70 }, (_, i) => ({ id: `z${i}`, name: '', rects: [[0, 0, 1, 1]] })), 10, 10)).toHaveLength(64)
+})
+
+test('exploration : placement au centre débloque sa zone, déplacement à ≤ 3 cases débloque, pour toujours', () => {
+  let { s, map, p1 } = exploreSetup()
+  expect(map(s).unlocked).toEqual({ 'b1-0': true })
+  expect(s.log.some(l => l.text === 'Zone découverte : Secteur 2' && !l.to)).toBe(true)
+  s = run(s, 'p1', { type: 'moveToken', tokenId: p1, x: 20, y: 12 }) // (20, 16) à 4 cases
+  expect(map(s).unlocked!['b1-1']).toBeUndefined()
+  s = run(s, 'p1', { type: 'moveToken', tokenId: p1, x: 20, y: 13 }) // à 3 cases
+  expect(map(s).unlocked!['b1-1']).toBe(true)
+  expect(lockedCells(map(s))![17 * 40 + 20]).toBe(0) // pas de cache périmé après le déblocage
+  s = run(s, 'p1', { type: 'moveToken', tokenId: p1, x: 20, y: 5 })
+  expect(map(s).unlocked!['b1-1']).toBe(true)
+})
+
+test('exploration : zone verrouillée invisible en plein jour, interdite au joueur, pas au MJ', () => {
+  let { s, map, p1 } = exploreSetup()
+  expect(map(s).vision).toBe('jour')
+  expect([isVisible(map(s), s.tokens, 5, 5), isVisible(map(s), s.tokens, 20, 10)]).toEqual([false, true])
+  const denied = run(s, 'p1', { type: 'moveToken', tokenId: p1, x: 5, y: 5 })
+  expect(denied.tokens.find(t => t.id === p1)!.x).toBe(20)
+  expect(denied.log.at(-1)!.text).toBe('Zone inexplorée')
+  s = run(s, 'host', { type: 'moveToken', tokenId: p1, x: 5, y: 5 })
+  expect(s.tokens.find(t => t.id === p1)!.x).toBe(5)
+  expect(map(s).unlocked!['b0-0']).toBe(true) // pion de joueur, même déplacé par le MJ
+})
+
+test('exploration : setZone (MJ seulement) ferme, reverrouille, ouvre', () => {
+  let { s, map, p1 } = exploreSetup()
+  expect(reduce(s, { type: 'setZone', id: 'b1-1', open: true }, 'p1')).toBe(s)
+  expect(reduce(s, { type: 'setZone', id: 'inconnue', open: true }, 'host')).toBe(s)
+  s = run(s, 'host', { type: 'setZone', id: 'b1-1', open: false })
+  s = run(s, 'p1', { type: 'moveToken', tokenId: p1, x: 20, y: 15 })
+  expect(map(s).unlocked!['b1-1']).toBe(false) // fermée : pas de déblocage à l'approche
+  expect(run(s, 'p1', { type: 'moveToken', tokenId: p1, x: 20, y: 17 }).tokens.find(t => t.id === p1)!.y).toBe(15)
+  s = run(s, 'host', { type: 'setZone', id: 'b1-0', open: null })
+  expect(map(s).unlocked!['b1-0']).toBeUndefined() // pas de redéblocage immédiat malgré le pion à côté
+  expect(lockedCells(map(s))![10 * 40 + 20]).toBe(1)
+  s = run(s, 'host', { type: 'setZone', id: 'b1-1', open: true })
+  expect(lockedCells(map(s))![17 * 40 + 20]).toBe(0)
+  s = run(s, 'p1', { type: 'moveToken', tokenId: p1, x: 20, y: 16 })
+  expect(map(s).unlocked!['b1-0']).toBe(true) // au prochain déplacement
+})
+
+test('exploration : updateMap allume explore et débloque autour des pions ; sans explore rien ne change ; grille 100×100', () => {
+  let s = setup()
+  const p1 = s.tokens.find(t => t.playerId === 'p1')!.id
+  const before = s.log.length
+  s = run(s, 'p1', { type: 'moveToken', tokenId: p1, x: 0, y: 0 })
+  expect([s.tokens.find(t => t.id === p1)!.x, s.log.length]).toEqual([0, before])
+  s = run(s, 'host', { type: 'updateMap', id: s.maps[0].id, patch: { explore: true } })
+  expect(s.maps[0].unlocked).toEqual({ 'b0-0': true })
+  s = run(s, 'host', { type: 'addMap', name: 'Grande', imageId: null, cols: 120, rows: 100, zones: [{ id: 'z', name: 'Z', rects: [[90, 90, 20, 20]] }] })
+  expect([s.maps[1].cols, s.maps[1].rows, s.maps[1].explore, s.maps[1].zones![0].rects]).toEqual([100, 100, undefined, [[90, 90, 10, 10]]])
+  s = run(s, 'host', { type: 'updateMap', id: s.maps[1].id, patch: { cols: 95 } })
+  expect(s.maps[1].zones![0].rects).toEqual([[90, 90, 5, 10]])
+})
+
+test('exploration : un objet plein dans une zone cachée ne se trahit pas (« Zone inexplorée » d\'abord)', () => {
+  let s = run(setup(), 'host', { type: 'addMap', name: 'Ville', imageId: null, cols: 40, rows: 20, mode: 'tuiles', explore: true, objects: [{ x: 5, y: 5, id: 'v-mur', rot: 0 }] })
+  s = run(s, 'host', { type: 'setActiveMap', id: s.maps[1].id })
+  const p1 = s.tokens.find(t => t.playerId === 'p1')!.id
+  expect(run(s, 'p1', { type: 'moveToken', tokenId: p1, x: 5, y: 5 }).log.at(-1)!.text).toBe('Zone inexplorée')
 })

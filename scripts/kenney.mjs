@@ -4,12 +4,14 @@
 // 1 case = 1 unité, origine au centre de l'empreinte, posé sur y = 0, murs/clôtures centrés dans leur case le long de x,
 // métal à 0 (sinon les matériaux unis du nature-kit sortent noirs sans carte d'environnement), couleurs du nature-kit converties de sRGB en linéaire.
 // Les maisons et la tour sont assemblées ici à partir des pièces modulaires du pack.
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync, rmSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync, rmSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 
+// --recolor : sans les packs, réapplique seulement NATURE_COLORS aux .glb déjà générés de public/kenney/nature-kit/ (idempotent).
+const RECOLOR = process.argv[2] === '--recolor'
 const SRC = process.argv[2]
-assert(SRC && existsSync(SRC), 'usage : node scripts/kenney.mjs <dossier des packs Kenney>')
+assert(RECOLOR || (SRC && existsSync(SRC)), 'usage : node scripts/kenney.mjs <dossier des packs Kenney> | --recolor')
 const OUT = new URL('../public/kenney/', import.meta.url).pathname
 const T = 'fantasy-town-kit', N = 'nature-kit', C = 'castle-kit', D = 'modular-dungeon-kit', M = 'mini-dungeon', S = 'survival-kit'
 const srcFile = (pack, name) => join(SRC, pack, 'Models', pack === N ? 'GLTF format' : 'GLB format', `${name}.glb`)
@@ -123,15 +125,23 @@ function build(parts, { center = false } = {}) {
 
 // ---------- recettes ----------
 // Nature Kit : le pack écrit ses couleurs sRGB (Kd du .mtl) telles quelles dans baseColorFactor, qui est linéaire en glTF :
-// three les éclaircirait (délavées). Tous ses facteurs sont donc convertis de sRGB en linéaire. Herbe et eau sont en plus
-// remplacées (le pack les veut sarcelle et cyan pâle) par des valeurs linéaires choisies pour qu'une face au sol, sous l'éclairage
-// des tuiles de Map3D (ambiante 0,7 + directionnelle 1,6, ACES), sorte à l'écran en herbe sRGB 105,165,70 et eau 65,130,200.
+// three les éclaircirait (délavées). Ses facteurs sont donc convertis de sRGB en linéaire, puis NATURE_COLORS remplace
+// chaque matériau du pack par une teinte terne accordée aux modèles médiévaux texturés (voir docs/donnees.md, table des couleurs).
 const srgbToLinear = c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
 assert(Math.abs(srgbToLinear(0.5) - 0.214) < 1e-3 && srgbToLinear(0) === 0 && srgbToLinear(1) === 1)
-// Feuillages (sarcelle dans le pack) : écran 80,150,55 et 45,110,50, plus sombres et saturés que l'herbe pour que les arbres se détachent.
-// Terre (terre cuite dans le pack) : écran 165,130,90 (terre battue) et 125,95,65 (berge) ; sert au chemin, aux rives et aux rochers.
-const NATURE_COLORS = { grass: [0.176, 0.479, 0.088, 1], water: [0.082, 0.29, 0.871, 1], leafsGreen: [0.12, 0.392, 0.065, 1], leafsDark: [0.068, 0.227, 0.07, 1],
-  dirt: [0.48, 0.289, 0.148, 1], dirtDark: [0.283, 0.177, 0.099, 1] }
+// Facteurs linéaires calculés pour qu'une face au sol sorte dans les sprites 2D (même lumière que sprites-page.js, ACES,
+// désaturation 0,65 de shadePatch) en la couleur sRGB du commentaire ; repère : herbe médiévale m-herbe 85,85,58.
+// shortcut: teintes calées sur le rendu des sprites, pas mesurées en 3D, et formes low-poly inchangées ; remplacer par un pack de végétation texturé quand il y en aura un.
+const NATURE_COLORS = {
+  grass: [0.099, 0.139, 0.05, 1], // 92,100,62 vert olive grisé (sol, rives, buisson, mousse des rochers, tige des fleurs)
+  water: [0.046, 0.095, 0.12, 1], // 58,76,80 gris-bleu-vert sombre
+  dirt: [0.301, 0.223, 0.108, 1], dirtDark: [0.171, 0.127, 0.08, 1], // 160,140,104 terre battue, 118,100,78 berge
+  leafsGreen: [0.064, 0.129, 0.039, 1], leafsDark: [0.037, 0.081, 0.057, 1], leafsFall: [0.315, 0.116, 0.029, 1], // mousse 72,92,52, sapin 48,66,52, roux 150,100,58
+  woodBark: [0.16, 0.111, 0.077, 1], woodBarkDark: [0.103, 0.077, 0.064, 1], woodBirch: [0.459, 0.471, 0.417, 1], // écorces 112,92,74, 84,70,60, bouleau 196,190,176
+  wood: [0.242, 0.147, 0.081, 1], woodDark: [0.137, 0.091, 0.059, 1], woodInner: [0.395, 0.266, 0.133, 1], // planches 140,112,84, 100,80,62, cœur 178,154,118
+  colorRed: [0.318, 0.051, 0.036, 1], // 140,62,52 rouge brique (fleurs, champignons, tente)
+  stone: [0.228, 0.254, 0.256, 1], stoneDark: [0.133, 0.149, 0.155, 1], _defaultMat: [0.532, 0.564, 0.529, 1], // 150,148,140, 110,109,104, blanc cassé 205,200,188
+}
 // pièce simple. Nature : sol à y = -0,05 dans le pack, relevé de 0,05. Donjon : 4 unités par case → échelle 0,25. Survival : 0,5 unité par case → échelle 2.
 const part = (pack, name, o = {}) => {
   const s = o.s ?? (pack === D ? 0.25 : pack === S ? 2 : 1)
@@ -206,6 +216,16 @@ const RECIPES = [
 ]
 
 // ---------- génération ----------
+if (RECOLOR) {
+  const dir = join(OUT, N)
+  for (const f of readdirSync(dir).filter(f => f.endsWith('.glb'))) {
+    const { json, bin } = load(join(dir, f))
+    for (const m of json.materials ?? []) if (NATURE_COLORS[m.name]) m.pbrMetallicRoughness.baseColorFactor = NATURE_COLORS[m.name]
+    writeGlb(join(dir, f), json, bin)
+  }
+  console.log('couleurs du nature-kit réappliquées')
+  process.exit(0)
+}
 rmSync(OUT, { recursive: true, force: true })
 let total = 0
 for (const pack of [T, N, C, D, M, S]) {

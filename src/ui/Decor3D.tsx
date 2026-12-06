@@ -71,7 +71,11 @@ const MODELS: Record<PropKind, { h: number; pieces: Piece[] }> = {
  * Uniforms partagés par tous les matériaux patchés, réglés par Map3D : `shadeBox` = coin monde (x, z) et taille du masque.
  */
 // `shadeSat` : saturation du décor (1 = inchangé ; < 1 en tuiles : teinte terne et légèrement chaude, pions et étiquettes non patchés restent vifs)
-export const SHADE = { shadeMap: { value: null as THREE.Texture | null }, shadeBox: { value: new THREE.Vector4() }, shadeOn: { value: 0 }, shadeSat: { value: 1 } }
+// `shadePrev` / `shadeMix` : fondu au déblocage d'une zone (alpha = mix(ancien masque, masque, shadeMix), voir UnlockFade dans Map3D)
+export const SHADE = {
+  shadeMap: { value: null as THREE.Texture | null }, shadeBox: { value: new THREE.Vector4() }, shadeOn: { value: 0 }, shadeSat: { value: 1 },
+  shadePrev: { value: null as THREE.Texture | null }, shadeMix: { value: 1 },
+}
 export function shadePatch(s: { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }) {
   Object.assign(s.uniforms, SHADE)
   s.vertexShader = 'varying vec2 vShadeXZ;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
@@ -81,14 +85,22 @@ export function shadePatch(s: { uniforms: Record<string, THREE.IUniform>; vertex
     #endif
     vShadeXZ = (modelMatrix * shadeP).xz;`)
   // après la conversion de couleur : même mélange que le plan transparent du masque
-  s.fragmentShader = 'uniform sampler2D shadeMap;\nuniform vec4 shadeBox;\nuniform float shadeOn;\nuniform float shadeSat;\nvarying vec2 vShadeXZ;\n'
+  s.fragmentShader = 'uniform sampler2D shadeMap;\nuniform sampler2D shadePrev;\nuniform float shadeMix;\nuniform vec4 shadeBox;\nuniform float shadeOn;\nuniform float shadeSat;\nvarying vec2 vShadeXZ;\n'
     + s.fragmentShader.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>
     gl_FragColor.rgb = mix(vec3(dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114))) * vec3(1.06, 1.0, 0.88), gl_FragColor.rgb, shadeSat);
     if (shadeOn > 0.5) {
       vec2 shadeUv = (vShadeXZ - shadeBox.xy) / shadeBox.zw;
-      vec4 shadeC = texture2D(shadeMap, vec2(shadeUv.x, 1.0 - shadeUv.y));
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(shadeC.rgb, 1.0)).rgb, shadeC.a);
+      vec2 shadeT = vec2(shadeUv.x, 1.0 - shadeUv.y);
+      vec4 shadeC = texture2D(shadeMap, shadeT);
+      float shadeA = mix(texture2D(shadePrev, shadeT).a, shadeC.a, shadeMix);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(shadeC.rgb, 1.0)).rgb, shadeA);
     }`)
+}
+/** Plan du masque (MJ, `meshBasicMaterial map`) : même fondu au déblocage que `shadePatch`. */
+export function fadePlane(s: { uniforms: Record<string, THREE.IUniform>; fragmentShader: string }) {
+  Object.assign(s.uniforms, { shadePrev: SHADE.shadePrev, shadeMix: SHADE.shadeMix })
+  s.fragmentShader = 'uniform sampler2D shadePrev;\nuniform float shadeMix;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    diffuseColor.a = mix(texture2D(shadePrev, vMapUv).a, diffuseColor.a, shadeMix);`)
 }
 // clone patché de chaque matériau (le cache useGLTF et le fantôme gardent les originaux)
 const shadedMats = new Map<THREE.Material, THREE.Material>()
@@ -121,9 +133,15 @@ function hides(c: THREE.Vector3, q0: THREE.Vector3, px: number, pz: number, r: n
   const t = q.copy(q0).sub(c).dot(d) / d.lengthSq()
   return t > 0 && t < 1 && q.copy(c).addScaledVector(d, t).distanceTo(q0) < 0.6 * r
 }
+/**
+ * L'élément posé en (x, z) (repère du groupe carte), de hauteur `h` et rayon `r` (en cases), cache-t-il un pion à la caméra `c`
+ * (même repère) ? Trois points sur sa hauteur : le haut d'un mur cache aussi un pion. h = 0 (eau, sol) : jamais.
+ */
+export const hidesPawn = (c: THREE.Vector3, x: number, z: number, h: number, r: number, pawns: { x: number; y: number }[]) =>
+  !!h && pawns.some(p => [0.2, 0.5, 0.85].some(k => hides(c, center.set(x, h * k, z), p.x + 0.5, p.y + 0.5, r)))
 
 /**
- * Estompe les enfants de `root` placés entre la caméra et un pion (décor `Props3D`, objets `Tiles3D`).
+ * Estompe les enfants de `root` placés entre la caméra et un pion (décor `Props3D`, objets spéciaux de `Tiles3D`).
  * Chaque enfant porte `userData {h, r}` (hauteur et rayon en cases, h = 0 : jamais estompé) ; chaque mesh `userData.base` (son matériau normal).
  */
 export function useFade(root: RefObject<THREE.Group | null>, pawns: { x: number; y: number }[]) {
@@ -132,15 +150,30 @@ export function useFade(root: RefObject<THREE.Group | null>, pawns: { x: number;
     if (!g) return
     g.worldToLocal(cam.copy(camera.position))
     for (const o of g.children) {
-      const { h, r } = o.userData
-      if (!h) continue // eau : à plat, ne cache rien
-      // trois points sur la hauteur de l'élément : le haut d'un mur cache aussi un pion
-      const hide = pawns.some(p => [0.2, 0.5, 0.85].some(k => hides(cam, center.set(o.position.x, h * k, o.position.z), p.x + 0.5, p.y + 0.5, r)))
+      const hide = hidesPawn(cam, o.position.x, o.position.z, o.userData.h, o.userData.r, pawns)
       if (o.userData.faded === hide) continue
       o.userData.faded = hide
       o.traverse(m => { if (m instanceof THREE.Mesh && m.userData.base) m.material = hide ? fadeAll(m.userData.base) : m.userData.base })
     }
   })
+}
+
+/**
+ * Ombres à la demande : Map3D coupe `shadowMap.autoUpdate` et ne recalcule les cartes d'ombre (soleil, lampes) que
+ * pendant les images demandées ici. À appeler quand un objet qui projette une ombre apparaît, disparaît ou bouge.
+ */
+export const SHADOW = { frames: 0 }
+export const shadowDirty = () => { SHADOW.frames = Math.max(SHADOW.frames, 2) } // 2 : le changement peut arriver après le useFrame de l'image en cours
+
+/** Oublie (et libère) les variantes masquée et estompée d'un matériau de modèle déchargé (voir `useModel`, Tiles3D). */
+export function forgetMaterial(m: THREE.Material) {
+  const s = shadedMats.get(m)
+  for (const k of [m, s]) {
+    const f = k && faded.get(k)
+    if (f) { f.dispose(); faded.delete(k!) }
+  }
+  s?.dispose()
+  shadedMats.delete(m)
 }
 
 // Modèle .glb : erreur de chargement → on affiche le repli, jamais de plantage de la carte.

@@ -79,6 +79,8 @@ export const PROPS: Record<PropKind, { label: string; cover: 'aucun' | 'partiel'
 export interface MapProp { x: number; y: number; kind: PropKind; size?: number } // size : échelle en cases (2–4, ex. arbre sur un bloc 3×3), absent = 1
 /** Objet 3D d'une carte en tuiles : (x, y) = coin haut-gauche de l'empreinte ; rot = quarts de tour 0–3 (impair : w et d échangés). */
 export interface MapObject { x: number; y: number; id: string; rot: number }
+/** Zone d'exploration (cartes à `explore`) : rectangles [x, y, w, h] en cases. */
+export interface MapZone { id: string; name: string; rects: [number, number, number, number][] }
 export interface MapDef {
   id: string; name: string
   imageId: string | null // clé dans le magasin d'images (hors état, voir net/session)
@@ -91,6 +93,9 @@ export interface MapDef {
   props?: MapProp[] // décor de couvert, au plus un par case ; absent = aucun
   tiles?: string[] // mode tuiles : id de sol (TileDef kind 'sol') par case, index y * cols + x, '' = vide
   objects?: MapObject[] // mode tuiles : objets (TileDef kind 'objet'), empreintes sans chevauchement, 2000 max
+  explore?: boolean // exploration par zones : une zone verrouillée est cachée et interdite aux joueurs ; absent = non
+  zones?: MapZone[] // zones nommées (cartes faites main) ; absent ou vide = blocs automatiques de ZONE_BLOCK cases (vision.ts)
+  unlocked?: Record<string, boolean> // id de zone → true débloquée (pour toujours), false fermée par le MJ (pas de déblocage à l'approche) ; absent = verrouillée
 }
 export interface Combat { order: { tokenId: string; init: number }[]; turn: number; round: number; xpPool: number }
 export interface LogEntry { id: number; kind: 'roll' | 'skill' | 'system' | 'mj' | 'hp'; text: string; to?: string; toast?: boolean

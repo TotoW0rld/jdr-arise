@@ -1,5 +1,5 @@
 /**
- * Catalogue des tuiles et objets 3D des cartes « en tuiles » (modèles CC0 servis depuis public/kenney/ et public/medieval/).
+ * Catalogue des tuiles et objets 3D des cartes « en tuiles » (modèles CC0 servis depuis public/kenney/, public/medieval/ et public/nature/).
  * Données pures : le moteur s'en sert pour valider les ids, l'UI pour charger et afficher les modèles.
  */
 export type TileCat = 'village' | 'nature' | 'chateau' | 'donjon' | 'medieval'
@@ -18,6 +18,7 @@ export interface TileDef {
   light?: number // rayon de lumière en cases (lanterne, feu) : source de lumière comme une torche (vision.ts lightSources)
   lightY?: number // hauteur de la flamme en unités (= m), si elle n'est pas à ~1,4 (bougie, foyer, lustre)
   lightOff?: [number, number] // décalage (dx, dz) de la flamme depuis le centre de l'empreinte, avant rotation (lanterne murale, foyer)
+  pad?: number // marge du sprite 2D en cases autour de l'empreinte, si le modèle déborde de plus de SPRITE_PAD (1,25) : houppier d'un arbre
   // Blocage des pions (reducer.ts blockedCells) : objet plein, sol d'eau, objet qui rend l'eau franchissable
   solid?: true; water?: true; bridge?: true
 }
@@ -201,6 +202,46 @@ export const TILES: TileDef[] = [
   { id: 'm-etal-charrette', file: 'medieval/etal-charrette.glb', cat: 'medieval', label: 'Charrette-étal', kind: 'objet', w: 3, d: 1, height: 2.6, cover: 'partiel', rot: true, solid: true },
   { id: 'm-chariot', file: 'medieval/chariot.glb', cat: 'medieval', label: 'Chariot', kind: 'objet', w: 2, d: 4, height: 1.5, cover: 'partiel', rot: true, solid: true },
   { id: 'm-puits', file: 'medieval/puits.glb', cat: 'medieval', label: 'Puits', kind: 'objet', w: 2, d: 2, height: 3, cover: 'partiel', rot: true, solid: true },
+  // végétation (Quaternius Stylized Nature, scripts/nature.mjs), taille réelle : arbre = tronc seul (1 case pleine), houppier débordant (pad)
+  { id: 'm-feuillu-1', file: 'nature/feuillu-1.glb', cat: 'medieval', label: 'Feuillu (grand)', kind: 'objet', w: 1, d: 1, height: 9.2, cover: 'partiel', rot: true, solid: true, pad: 1.8 },
+  { id: 'm-feuillu-2', file: 'nature/feuillu-2.glb', cat: 'medieval', label: 'Feuillu (élancé)', kind: 'objet', w: 1, d: 1, height: 9.2, cover: 'partiel', rot: true, solid: true, pad: 1.8 },
+  { id: 'm-feuillu-3', file: 'nature/feuillu-3.glb', cat: 'medieval', label: 'Feuillu (petit)', kind: 'objet', w: 1, d: 1, height: 6.8, cover: 'partiel', rot: true, solid: true, pad: 1.8 },
+  { id: 'm-pin-1', file: 'nature/pin-1.glb', cat: 'medieval', label: 'Pin (petit)', kind: 'objet', w: 1, d: 1, height: 7.1, cover: 'partiel', rot: true, solid: true, pad: 2.1 },
+  { id: 'm-pin-2', file: 'nature/pin-2.glb', cat: 'medieval', label: 'Pin (grand)', kind: 'objet', w: 1, d: 1, height: 10, cover: 'partiel', rot: true, solid: true, pad: 2.5 },
+  { id: 'm-pin-3', file: 'nature/pin-3.glb', cat: 'medieval', label: 'Pin penché', kind: 'objet', w: 1, d: 1, height: 8.5, cover: 'partiel', rot: true, solid: true, pad: 3.3 },
+  { id: 'm-arbre-tordu-1', file: 'nature/arbre-tordu-1.glb', cat: 'medieval', label: 'Vieil arbre tordu', kind: 'objet', w: 1, d: 1, height: 11.6, cover: 'partiel', rot: true, solid: true, pad: 3.6 },
+  { id: 'm-arbre-tordu-2', file: 'nature/arbre-tordu-2.glb', cat: 'medieval', label: 'Vieil arbre tordu (large)', kind: 'objet', w: 1, d: 1, height: 11.4, cover: 'partiel', rot: true, solid: true, pad: 4.3 },
+  { id: 'm-arbre-mort', file: 'nature/arbre-mort.glb', cat: 'medieval', label: 'Arbre mort', kind: 'objet', w: 1, d: 1, height: 9.2, cover: 'partiel', rot: true, solid: true, pad: 3.1 },
+  { id: 'm-buisson', file: 'nature/buisson.glb', cat: 'medieval', label: 'Buisson', kind: 'objet', w: 1, d: 1, height: 1.35, cover: 'partiel', rot: true },
+  { id: 'm-buisson-fleuri', file: 'nature/buisson-fleuri.glb', cat: 'medieval', label: 'Buisson fleuri', kind: 'objet', w: 1, d: 1, height: 0.95, cover: 'partiel', rot: true },
+  { id: 'm-rocher-1', file: 'nature/rocher-1.glb', cat: 'medieval', label: 'Gros rocher', kind: 'objet', w: 3, d: 3, height: 2, cover: 'total', rot: true, solid: true },
+  { id: 'm-rocher-3', file: 'nature/rocher-3.glb', cat: 'medieval', label: 'Rocher moyen', kind: 'objet', w: 3, d: 3, height: 1.6, cover: 'total', rot: true, solid: true },
+  { id: 'm-rocher-2', file: 'nature/rocher-2.glb', cat: 'medieval', label: 'Rocher', kind: 'objet', w: 2, d: 2, height: 1.1, cover: 'partiel', rot: true, solid: true },
+  { id: 'm-rocher-4', file: 'nature/rocher-4.glb', cat: 'medieval', label: 'Petit rocher', kind: 'objet', w: 1, d: 1, height: 0.65, cover: 'partiel', rot: true, solid: true },
+  // petite végétation et pierres : non bloquantes
+  { id: 'm-touffe-courte', file: 'nature/touffe-courte.glb', cat: 'medieval', label: 'Touffe d\'herbe', kind: 'objet', w: 1, d: 1, height: 0.4, cover: 'aucun', rot: true },
+  { id: 'm-touffe-haute', file: 'nature/touffe-haute.glb', cat: 'medieval', label: 'Touffe d\'herbe haute', kind: 'objet', w: 1, d: 1, height: 0.55, cover: 'aucun', rot: true },
+  { id: 'm-touffe-folle', file: 'nature/touffe-folle.glb', cat: 'medieval', label: 'Herbe folle', kind: 'objet', w: 1, d: 1, height: 0.3, cover: 'aucun', rot: true },
+  { id: 'm-touffe-folle-haute', file: 'nature/touffe-folle-haute.glb', cat: 'medieval', label: 'Herbe folle haute', kind: 'objet', w: 1, d: 1, height: 0.5, cover: 'aucun', rot: true },
+  { id: 'm-fleurs-roses', file: 'nature/fleurs-roses.glb', cat: 'medieval', label: 'Fleurs roses', kind: 'objet', w: 1, d: 1, height: 0.5, cover: 'aucun', rot: true },
+  { id: 'm-fleurs-jaunes', file: 'nature/fleurs-jaunes.glb', cat: 'medieval', label: 'Fleurs jaunes', kind: 'objet', w: 1, d: 1, height: 0.6, cover: 'aucun', rot: true },
+  { id: 'm-fougere', file: 'nature/fougere.glb', cat: 'medieval', label: 'Grande fougère', kind: 'objet', w: 1, d: 1, height: 0.75, cover: 'aucun', rot: true },
+  { id: 'm-champignons', file: 'nature/champignons.glb', cat: 'medieval', label: 'Champignons', kind: 'objet', w: 1, d: 1, height: 0.2, cover: 'aucun', rot: true },
+  { id: 'm-caillou-1', file: 'nature/caillou-1.glb', cat: 'medieval', label: 'Caillou rond', kind: 'objet', w: 1, d: 1, height: 0.1, cover: 'aucun', rot: true },
+  { id: 'm-caillou-2', file: 'nature/caillou-2.glb', cat: 'medieval', label: 'Galet', kind: 'objet', w: 1, d: 1, height: 0.1, cover: 'aucun', rot: true },
+  { id: 'm-caillou-3', file: 'nature/caillou-3.glb', cat: 'medieval', label: 'Pierre plate', kind: 'objet', w: 1, d: 1, height: 0.15, cover: 'aucun', rot: true },
+  { id: 'm-dalles-chemin', file: 'nature/dalles-chemin.glb', cat: 'medieval', label: 'Pas japonais (dalles)', kind: 'objet', w: 1, d: 1, height: 0.15, cover: 'aucun', rot: true },
+  { id: 'm-galets-chemin', file: 'nature/galets-chemin.glb', cat: 'medieval', label: 'Pas japonais (galets)', kind: 'objet', w: 1, d: 1, height: 0.1, cover: 'aucun', rot: true },
+  // habillage d'une case (assemblages semés par scripts/nature.mjs) : bords de chemin, pieds de mur, lisières
+  { id: 'm-bord-herbe-1', file: 'nature/bord-herbe-1.glb', cat: 'medieval', label: 'Bord herbeux', kind: 'objet', w: 1, d: 1, height: 0.5, cover: 'aucun', rot: true },
+  { id: 'm-bord-herbe-2', file: 'nature/bord-herbe-2.glb', cat: 'medieval', label: 'Bord herbeux et caillou', kind: 'objet', w: 1, d: 1, height: 0.55, cover: 'aucun', rot: true },
+  { id: 'm-bord-herbe-3', file: 'nature/bord-herbe-3.glb', cat: 'medieval', label: 'Bord herbeux fleuri', kind: 'objet', w: 1, d: 1, height: 0.55, cover: 'aucun', rot: true },
+  { id: 'm-herbes-hautes', file: 'nature/herbes-hautes.glb', cat: 'medieval', label: 'Herbes hautes', kind: 'objet', w: 1, d: 1, height: 0.6, cover: 'aucun', rot: true },
+  { id: 'm-massif-fleurs-1', file: 'nature/massif-fleurs-1.glb', cat: 'medieval', label: 'Massif de fleurs', kind: 'objet', w: 1, d: 1, height: 0.6, cover: 'aucun', rot: true },
+  { id: 'm-massif-fleurs-2', file: 'nature/massif-fleurs-2.glb', cat: 'medieval', label: 'Massif de fleurs jaunes', kind: 'objet', w: 1, d: 1, height: 0.5, cover: 'aucun', rot: true },
+  { id: 'm-fougeres', file: 'nature/fougeres.glb', cat: 'medieval', label: 'Fougères', kind: 'objet', w: 1, d: 1, height: 0.4, cover: 'aucun', rot: true },
+  { id: 'm-eboulis-1', file: 'nature/eboulis-1.glb', cat: 'medieval', label: 'Éboulis', kind: 'objet', w: 1, d: 1, height: 0.45, cover: 'aucun', rot: true },
+  { id: 'm-eboulis-2', file: 'nature/eboulis-2.glb', cat: 'medieval', label: 'Éboulis de galets', kind: 'objet', w: 1, d: 1, height: 0.25, cover: 'aucun', rot: true },
 ]
 
 export const TILE: Record<string, TileDef> = Object.fromEntries(TILES.map(t => [t.id, t]))

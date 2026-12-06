@@ -29,3 +29,12 @@ export function parseSave(text: string): Save {
     throw new Error("Ce fichier n'est pas une sauvegarde de partie valide")
   return { state: s, assets: typeof save.assets === 'object' && save.assets ? save.assets : {}, savedAt: Number(save.savedAt) || Date.now() }
 }
+
+/** Joueur que l'hôte incarne en reprenant `save` : l'hôte enregistré s'il est MJ, sinon le MJ de la partie
+ *  (répare une sauvegarde où l'hôte avait pris le pseudo d'un joueur), sinon l'hôte enregistré ; null = sauvegarde sans joueur. */
+// shortcut: un hôte qui jouait en « joueur » avec un MJ distant reprend l'identité de ce MJ ; stocker l'hôte à part si ce cas sert.
+export function savedHost(save: Save) {
+  const players = Object.values(save.state.players ?? {})
+  const host = save.state.players?.[save.state.hostId]
+  return (host?.role === 'mj' ? host : players.find(p => p.role === 'mj') ?? host) ?? null
+}

@@ -4,10 +4,10 @@ import {
 } from './rules'
 import {
   ATTRS, CLASSES, PROPS, TORCH_RADIUS, VISION, type Attr, type Character, type GameState, type Item, type LogEntry, type MapDef,
-  type MapMode, type MapObject, type MapProp, type PropKind, type Role, type Slot, type Step, type Token, type Vision,
+  type MapMode, type MapObject, type MapProp, type MapZone, type PropKind, type Role, type Slot, type Step, type Token, type Vision,
 } from './types'
 import { TILE, type TileDef } from './tiles'
-import { newRevealed } from './vision'
+import { forgetZones, lockedCells, mapZones, newRevealed, zonesNear } from './vision'
 
 export type Action =
   // internes à l'hôte
@@ -41,8 +41,8 @@ export type Action =
   | { type: 'allowSubclass'; playerId: string; allowed: boolean }
   | { type: 'giveItem'; playerId: string; item: unknown; equip?: boolean }
   | { type: 'rest' }
-  | { type: 'addMap'; name: string; imageId: string | null; cols: number; rows: number; mode?: MapMode; props?: MapProp[]; tiles?: string[]; objects?: MapObject[] }
-  | { type: 'updateMap'; id: string; patch: { name?: string; cols?: number; rows?: number; vision?: Vision; fog?: boolean; mode?: MapMode } }
+  | { type: 'addMap'; name: string; imageId: string | null; cols: number; rows: number; mode?: MapMode; props?: MapProp[]; tiles?: string[]; objects?: MapObject[]; explore?: boolean; zones?: MapZone[] }
+  | { type: 'updateMap'; id: string; patch: { name?: string; cols?: number; rows?: number; vision?: Vision; fog?: boolean; mode?: MapMode; explore?: boolean } }
   | { type: 'setActiveMap'; id: string }
   | { type: 'removeMap'; id: string }
   | { type: 'fogPaint'; cells: number[]; reveal: boolean }
@@ -53,13 +53,14 @@ export type Action =
   | { type: 'placeObject'; x: number; y: number; id: string; rot: number }
   | { type: 'removeObject'; x: number; y: number } // retire l'objet dont l'empreinte couvre (x, y)
   | { type: 'toggleLight'; x: number; y: number }
+  | { type: 'setZone'; id: string; open: boolean | null } // carte active : true débloquée, false fermée, null verrouillée
   | { type: 'setQuest'; text: string }
   | { type: 'message'; to?: string; text: string }
   | { type: 'setScenario'; scenario: Step[] }
 
 const MJ_ONLY = new Set<Action['type']>([
   'addMonster', 'removeToken', 'applyHp', 'monsterAttack', 'startCombat', 'endCombat', 'giveXp', 'allowSubclass', 'giveItem', 'rest',
-  'addMap', 'updateMap', 'setActiveMap', 'removeMap', 'fogPaint', 'fogAll', 'paintProps', 'setProps', 'paintTiles', 'placeObject', 'removeObject', 'toggleLight', 'setQuest', 'message', 'setScenario',
+  'addMap', 'updateMap', 'setActiveMap', 'removeMap', 'fogPaint', 'fogAll', 'paintProps', 'setProps', 'paintTiles', 'placeObject', 'removeObject', 'toggleLight', 'setZone', 'setQuest', 'message', 'setScenario',
 ])
 
 const num = (v: unknown, min: number, max: number) => Math.min(max, Math.max(min, Math.floor(Number(v)) || 0))
@@ -137,8 +138,30 @@ export function blockedCells(map: MapDef): Set<number> {
   return out
 }
 
+/** Zones reçues (réseau, générateur) : 64 max, id unique non vide ≤ 24 car., nom ≤ 40 (vide → id), 32 rectangles max rognés à la grille ; zone sans rectangle retirée. */
+export function cleanZones(list: unknown, cols: number, rows: number): MapZone[] {
+  const out: MapZone[] = [], ids = new Set<string>()
+  if (Array.isArray(list)) for (const z of list) {
+    if (out.length >= 64) break
+    const { id, name, rects } = (z ?? {}) as Record<string, unknown>
+    if (typeof id !== 'string' || !id || id.length > 24 || ids.has(id) || !Array.isArray(rects)) continue
+    const kept: MapZone['rects'] = []
+    for (const r of rects) {
+      if (kept.length >= 32) break
+      if (!Array.isArray(r) || r.length !== 4 || !r.every(Number.isInteger)) continue
+      const [x, y, w, h] = r as number[]
+      const x0 = Math.max(0, x), y0 = Math.max(0, y), x1 = Math.min(cols, x + w), y1 = Math.min(rows, y + h)
+      if (w >= 1 && h >= 1 && x1 > x0 && y1 > y0) kept.push([x0, y0, x1 - x0, y1 - y0])
+    }
+    if (!kept.length) continue
+    ids.add(id)
+    out.push({ id, name: txt(name, 40) || id, rects: kept })
+  }
+  return out
+}
+
 function newMap(name: string, imageId: string | null, cols: number, rows: number): MapDef {
-  cols = num(cols, 4, 80); rows = num(rows, 4, 80)
+  cols = num(cols, 4, 100); rows = num(rows, 4, 100)
   return { id: uid(), name: txt(name, 40) || 'Carte', imageId, cols, rows, vision: 'jour', fog: false, revealed: newRevealed(cols, rows, false), lights: [] }
 }
 
@@ -150,7 +173,7 @@ export function initialState(code: string, hostId: string): GameState {
 /** Ce qu'un joueur donné a le droit de recevoir : sans les notes MJ ni les messages privés des autres. */
 export function viewFor(s: GameState, playerId: string): GameState {
   if (s.players[playerId]?.role === 'mj') return s
-  // shortcut: les monstres cachés par le brouillard restent dans l'état envoyé (masqués au rendu) ; filtrer ici si la triche devient un sujet.
+  // shortcut: les monstres, décor et objets cachés (brouillard, obscurité, zones verrouillées) restent dans l'état envoyé (masqués au rendu) ; filtrer ici si la triche devient un sujet.
   return { ...s, scenario: [], log: s.log.filter(l => !l.to || l.to === playerId) }
 }
 
@@ -192,6 +215,18 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       if (!t) s.tokens.push({ id: uid(), mapId: map.id, ...freeCell(), light: 0, playerId: p.id })
       else if (t.mapId !== map.id) Object.assign(t, { mapId: map.id }, freeCell())
     }
+    unlockAround(map)
+  }
+  /** Exploration : débloque (pour toujours) les zones verrouillées proches d'un pion de joueur de la carte `m`. */
+  function unlockAround(m: MapDef) {
+    const zones = mapZones(m)
+    if (!zones.length) return
+    // ids calculés avant toute mutation, puis caches oubliés : aucune lecture périmée de lockedCells
+    const ids = new Set(s.tokens.filter(t => t.playerId && t.mapId === m.id).flatMap(t => zonesNear(m, t.x, t.y)))
+    if (!ids.size) return
+    m.unlocked = { ...m.unlocked }
+    for (const id of ids) { m.unlocked[id] = true; log('system', `Zone découverte : ${zones.find(z => z.id === id)!.name}`) }
+    forgetZones(m)
   }
   /** Applique un delta de PV final (dégâts < 0, soins > 0), journalise, tient la cagnotte d'XP du combat. */
   const changeHp = (t: Token, delta: number) => {
@@ -385,8 +420,10 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       const t = tokenOn(action.tokenId)
       if (!t || (!isMj && t.playerId !== actorId)) break
       const x = num(action.x, 0, map.cols - 1), y = num(action.y, 0, map.rows - 1)
+      if (!isMj && lockedCells(map)?.[y * map.cols + x]) return deny('Zone inexplorée') // avant le blocage : ne trahit pas un objet plein d'une zone cachée
       if (!isMj && blockedCells(map).has(y * map.cols + x)) return deny('Case infranchissable') // le MJ peut forcer
       t.x = x; t.y = y
+      if (t.playerId) unlockAround(map)
       break
     }
     case 'setLight': {
@@ -499,6 +536,8 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       if (action.props !== undefined) m.props = cleanProps(action.props, m.cols, m.rows)
       if (action.tiles !== undefined) m.tiles = cleanTiles(action.tiles, m.cols, m.rows)
       if (action.objects !== undefined) m.objects = cleanObjects(action.objects, m.cols, m.rows)
+      if (action.explore === true) { m.explore = true; m.unlocked = {} }
+      if (action.zones !== undefined) m.zones = cleanZones(action.zones, m.cols, m.rows)
       s.maps.push(m)
       break
     }
@@ -510,17 +549,21 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       if (p.vision && p.vision in VISION) m.vision = p.vision
       if (typeof p.fog === 'boolean') m.fog = p.fog
       if (isMode(p.mode)) m.mode = p.mode
+      const exploreOn = p.explore === true && !m.explore
+      if (typeof p.explore === 'boolean') m.explore = p.explore
       if (p.cols !== undefined || p.rows !== undefined) {
         const oldCols = m.cols
-        m.cols = num(p.cols ?? m.cols, 4, 80); m.rows = num(p.rows ?? m.rows, 4, 80)
+        m.cols = num(p.cols ?? m.cols, 4, 100); m.rows = num(p.rows ?? m.rows, 4, 100)
         // sols gardés aux mêmes (x, y), nouvelles cases vides ; objets qui ne tiennent plus retirés
         if (m.tiles) { const old = m.tiles; m.tiles = cleanTiles(Array.from({ length: m.cols * m.rows }, (_, i) => i % m.cols < oldCols ? old[Math.floor(i / m.cols) * oldCols + i % m.cols] : ''), m.cols, m.rows) }
         if (m.objects) m.objects = cleanObjects(m.objects, m.cols, m.rows)
         m.revealed = newRevealed(m.cols, m.rows, false)
         m.lights = m.lights.filter(l => l.x < m.cols && l.y < m.rows)
         if (m.props) m.props = m.props.filter(d => d.x < m.cols && d.y < m.rows)
+        if (m.zones) m.zones = cleanZones(m.zones, m.cols, m.rows) // unlocked gardé
         for (const t of s.tokens) if (t.mapId === m.id) { t.x = Math.min(t.x, m.cols - 1); t.y = Math.min(t.y, m.rows - 1) }
       }
+      if (exploreOn) unlockAround(m)
       break
     }
     case 'setActiveMap':
@@ -539,7 +582,7 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
     case 'fogPaint': {
       if (!Array.isArray(action.cells)) break
       const cells = map.revealed.split('')
-      for (const i of action.cells.slice(0, 6400)) if (Number.isInteger(i) && i >= 0 && i < cells.length) cells[i] = action.reveal ? '1' : '0'
+      for (const i of action.cells.slice(0, 10000)) if (Number.isInteger(i) && i >= 0 && i < cells.length) cells[i] = action.reveal ? '1' : '0'
       map.revealed = cells.join('')
       break
     }
@@ -550,7 +593,7 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       if (!Array.isArray(action.cells) || (action.kind !== null && !Object.hasOwn(PROPS, String(action.kind)))) break
       const n = map.cols * map.rows
       const byCell = new Map((map.props ?? []).map(d => [d.y * map.cols + d.x, d]))
-      for (const i of action.cells.slice(0, 6400)) if (Number.isInteger(i) && i >= 0 && i < n) {
+      for (const i of action.cells.slice(0, 10000)) if (Number.isInteger(i) && i >= 0 && i < n) {
         if (action.kind) byCell.set(i, { x: i % map.cols, y: Math.floor(i / map.cols), kind: action.kind })
         else byCell.delete(i)
       }
@@ -563,7 +606,7 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
     case 'paintTiles': {
       if (!Array.isArray(action.cells) || (action.id !== null && !tileDef(action.id, 'sol'))) return state
       const tiles = cleanTiles(map.tiles, map.cols, map.rows)
-      for (const i of action.cells.slice(0, 6400)) if (Number.isInteger(i) && i >= 0 && i < tiles.length) tiles[i] = action.id ?? ''
+      for (const i of action.cells.slice(0, 10000)) if (Number.isInteger(i) && i >= 0 && i < tiles.length) tiles[i] = action.id ?? ''
       map.tiles = tiles
       break
     }
@@ -590,6 +633,15 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       const had = map.lights.length
       map.lights = map.lights.filter(l => l.x !== x || l.y !== y)
       if (map.lights.length === had) map.lights.push({ x, y, radius: TORCH_RADIUS })
+      break
+    }
+    case 'setZone': {
+      // pas de déblocage immédiat après un reverrouillage (null) : il attend le prochain déplacement d'un pion
+      if (!mapZones(map).some(z => z.id === action.id) || (action.open !== null && typeof action.open !== 'boolean')) return state
+      map.unlocked = { ...map.unlocked }
+      if (action.open === null) delete map.unlocked[action.id]
+      else map.unlocked[action.id] = action.open
+      forgetZones(map)
       break
     }
     case 'setQuest':

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { activeMap, activeTokenId } from '../game/reducer'
-import { PROPS, type PropKind, type Token } from '../game/types'
-import { isVisible } from '../game/vision'
+import { activeMap, activeTokenId, blockedCells } from '../game/reducer'
+import { TILE } from '../game/tiles'
+import { PROPS, VISION, type PropKind, type Token } from '../game/types'
+import { lightSources, lockedCells } from '../game/vision'
 import { dispatch } from '../net/session'
-import { TURN_COLOR, SHADE_K, brushAction, brushCells, shadeCanvas, shownProps, tokenLook, type MapProps } from './map'
+import { TURN_COLOR, SHADE_K, brushAction, brushCells, isBrush, objectFits, shadeCanvas, shownProps, tokenLook, visibleCells, type MapProps, type Stroke } from './map'
+import { BIG_MAP, FOLLOW_CELLS, blockRes, blocksToDraw, mapBlocks, spritePlace, spriteUrl, toEvict, toPlace, type Block } from './tiles2d'
 
 const CELL = 48
-type Drag = { kind: 'pan'; moved: boolean } | { kind: 'token'; id: string; x: number; y: number } | { kind: 'paint'; seen: Set<number> }
+type Drag = { kind: 'pan'; moved: boolean } | { kind: 'token'; id: string; x: number; y: number } | ({ kind: 'paint' } & Stroke)
 
 // Décor vu du dessus, dessiné dans une case unité (0..1). Couleurs : voir design.md « Décor de carte ».
 const poly = (c: CanvasRenderingContext2D, pts: number[]) => {
@@ -15,6 +17,49 @@ const poly = (c: CanvasRenderingContext2D, pts: number[]) => {
   c.closePath(); c.fill(); c.stroke()
 }
 const disc = (c: CanvasRenderingContext2D, x: number, y: number, r: number) => { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.stroke() }
+// --- Cartes en tuiles : sprites précalculés (public/sprites) posés au canvas, fond en blocs de BLOCK cases (docs/carte.md) ---
+// Sprites chargés à la demande (seuls les ids des blocs affichés), en cache pour toute la page ; null = en échec (repli gris).
+const sprites = new Map<string, HTMLImageElement | null>()
+const loading = new Set<string>()
+function loadSprite(id: string, done: () => void) {
+  if (sprites.has(id) || loading.has(id)) return
+  loading.add(id)
+  const i = new Image()
+  i.onload = () => { sprites.set(id, i); loading.delete(id); done() }
+  i.onerror = () => { sprites.set(id, null); loading.delete(id); done() }
+  i.src = spriteUrl(id)
+}
+/** Canvas d'un bloc à `res` px par case : sols, puis objets (hauteur croissante) tournés sur leur empreinte avec ombre portée. */
+function buildBlock(b: Block, tiles: string[], cols: number, res: number) {
+  const cv = document.createElement('canvas')
+  cv.width = b.w * res; cv.height = b.h * res
+  const c = cv.getContext('2d')!
+  c.imageSmoothingQuality = 'high'
+  c.translate(-b.x0 * res, -b.y0 * res)
+  c.fillStyle = '#6b7280'
+  for (let y = b.y0; y < b.y0 + b.h; y++) for (let x = b.x0; x < b.x0 + b.w; x++) {
+    const id = tiles[y * cols + x], img = sprites.get(id)
+    if (img) c.drawImage(img, x * res, y * res, res, res)
+    else if (TILE[id]) c.fillRect(x * res, y * res, res, res)
+  }
+  for (const o of b.objects) {
+    const p = spritePlace(o), def = TILE[o.id], img = sprites.get(o.id)
+    c.save()
+    // ombre douce vers le sud-est, proportionnelle à la hauteur (décalage hors transformation : toujours sud-est)
+    if (def.height > 0.2) {
+      c.shadowColor = 'rgba(10,7,4,.42)'; c.shadowBlur = 0.2 * res
+      c.shadowOffsetX = c.shadowOffsetY = Math.min(0.45, 0.08 * def.height) * res
+    }
+    c.translate(p.cx * res, p.cy * res); c.rotate(p.angle)
+    if (img) c.drawImage(img, (-p.w / 2) * res, (-p.h / 2) * res, p.w * res, p.h * res)
+    else c.fillRect((-def.w / 2) * res, (-def.d / 2) * res, def.w * res, def.d * res)
+    c.restore()
+  }
+  return cv
+}
+const BLOCK_BYTES = 96 << 20 // mémoire des canvas de blocs (un bloc 16 × 16 à 64 px = 4 Mio) : au-delà, les plus anciens non affichés partent
+const BUILDS_PER_FRAME = 4 // blocs construits par image au plus (le reste à l'image suivante : pas d'à-coup au zoom)
+
 const PROP_ICON: Record<PropKind, (c: CanvasRenderingContext2D) => void> = {
   arbre: c => {
     c.fillStyle = '#2f6b3a'; c.strokeStyle = '#1d3f24'; disc(c, 0.5, 0.5, 0.4)
@@ -61,13 +106,27 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
   const drag = useRef<Drag | null>(null)
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   const [img, setImg] = useState<HTMLImageElement | null>(null)
+  const hover = useRef<{ x: number; y: number } | null>(null) // case sous le pointeur (fantôme de pose)
+  const cache = useRef(new Map<string, { sig: string; cv: HTMLCanvasElement }>()) // canvas des blocs, clé `bloc@res`, ordre = récence
 
   const map = activeMap(state)
   const isMj = me.role === 'mj'
   const tokens = state.tokens.filter(t => t.mapId === map.id)
-  const shown = tokens.filter(t => isMj || t.playerId || isVisible(map, tokens, t.x, t.y))
-  const src = map.imageId ? assets[map.imageId] : undefined
-  const shade = useMemo(() => shadeCanvas(map, state.tokens, isMj), [map, state.tokens, isMj]) // obscurité + brouillard, comme en 3D
+  const vis = useMemo(() => visibleCells(map, state.tokens), [map, state.tokens]) // une passe, comme en 3D
+  const shown = tokens.filter(t => isMj || t.playerId || vis[t.y * map.cols + t.x])
+  const tuiles = map.mode === 'tuiles'
+  const src = map.imageId && !tuiles ? assets[map.imageId] : undefined // carte en tuiles : image ignorée
+  const lock = lockedCells(map) // en cache par carte
+  // joueur : sans les objets ancrés dans une zone verrouillée (leur débord trahirait la zone) ; un bloc inchangé garde sa sig : pas reconstruit
+  const blocks = useMemo(() => (tuiles ? mapBlocks(map, isMj ? null : lock) : null), [tuiles, map, isMj, lock])
+  const blocked = useMemo(() => blockedCells(map), [map])
+  // grande carte en tuiles, côté joueur : vue centrée sur le groupe, qui le suit (comme Follow en 3D) ; le MJ voit toute la carte
+  const follow = tuiles && !isMj && Math.max(map.cols, map.rows) > BIG_MAP
+  const party = tokens.filter(t => t.playerId)
+  const px = party.length ? party.reduce((a, t) => a + t.x + 0.5, 0) / party.length : map.cols / 2
+  const py = party.length ? party.reduce((a, t) => a + t.y + 0.5, 0) / party.length : map.rows / 2
+  // shortcut: pas de fondu au déblocage d'une zone en 2D (cartes image et en tuiles, la 3D en a un), l'ajouter si le saut gêne en jeu
+  const shade = useMemo(() => shadeCanvas(map, state.tokens, isMj), [map, state.tokens, isMj]) // obscurité + brouillard + zones verrouillées, comme en 3D
 
   useEffect(() => {
     setImg(null)
@@ -77,14 +136,36 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
     i.src = src
   }, [src])
 
-  // cadre la carte entière quand elle change
+  // cadre la carte entière quand elle change (grande carte suivie : cadrage proche sur le groupe)
   useEffect(() => {
     const cv = canvas.current!
     const top = 56, h = cv.clientHeight - top - 180 // zone laissée libre par la barre du haut et le HUD
-    const scale = Math.min(cv.clientWidth / (map.cols * CELL), h / (map.rows * CELL)) * 0.95
-    view.current = { scale, x: (cv.clientWidth - map.cols * CELL * scale) / 2, y: top + (h - map.rows * CELL * scale) / 2 }
+    if (follow) {
+      const scale = Math.min(cv.clientWidth, h) / (FOLLOW_CELLS * CELL)
+      view.current = { scale, x: cv.clientWidth / 2 - px * CELL * scale, y: top + h / 2 - py * CELL * scale }
+    } else {
+      const scale = Math.min(cv.clientWidth / (map.cols * CELL), h / (map.rows * CELL)) * 0.95
+      view.current = { scale, x: (cv.clientWidth - map.cols * CELL * scale) / 2, y: top + (h - map.rows * CELL * scale) / 2 }
+    }
     redraw()
   }, [map.id, map.cols, map.rows])
+
+  // suit le groupe en douceur quand un pion bouge (le joueur zoome et déplace librement entre-temps)
+  useEffect(() => {
+    if (!follow) return
+    const cv = canvas.current!
+    let raf = 0, last = performance.now()
+    const step = (now: number) => {
+      const v = view.current, k = Math.min(1, ((now - last) / 1000) * 4)
+      last = now
+      const gx = cv.clientWidth / 2 - px * CELL * v.scale, gy = 56 + (cv.clientHeight - 236) / 2 - py * CELL * v.scale
+      v.x += (gx - v.x) * k; v.y += (gy - v.y) * k
+      redraw()
+      if (Math.abs(gx - v.x) + Math.abs(gy - v.y) > 0.5) raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [follow, px, py])
 
   useEffect(() => {
     const ro = new ResizeObserver(redraw)
@@ -108,14 +189,44 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
 
     if (img) ctx.drawImage(img, 0, 0, W, H)
     else { ctx.fillStyle = '#121824'; ctx.fillRect(0, 0, W, H) }
-    ctx.strokeStyle = map.mode === 'scene' ? 'rgba(255,255,255,.03)' : 'rgba(255,255,255,.09)' // scène : grille à peine visible
+    if (blocks) {
+      // fond en tuiles : blocs qui touchent la vue, à la résolution du zoom, bords arrondis au pixel physique (pas de couture)
+      const s = CELL * v.scale, res = blockRes(s * dpr), lru = cache.current
+      let built = 0, more = false
+      const used = new Set<string>() // clés dessinées à cette image : jamais évincées
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      for (const b of blocksToDraw(blocks, map.cols, lock, isMj, { x0: -v.x / s, y0: -v.y / s, x1: (w - v.x) / s, y1: (h - v.y) / s })) {
+        let ready = true
+        for (const id of b.ids) if (!sprites.has(id)) { ready = false; loadSprite(id, redraw) }
+        const key = `${b.key}@${res}`
+        let e = lru.get(key)
+        if (e?.sig !== b.sig && ready) {
+          if (built < BUILDS_PER_FRAME) { e = { sig: b.sig, cv: buildBlock(b, map.tiles ?? [], map.cols, res) }; built++ }
+          else more = true
+        }
+        if (e) { lru.delete(key); lru.set(key, e) } // récent
+        // en attendant : même contenu à une autre résolution, sinon l'ancien contenu
+        const alt = e?.sig === b.sig ? undefined : [64, 32, 16].map(r => `${b.key}@${r}`).find(k => lru.get(k)?.sig === b.sig)
+        const show = alt ? lru.get(alt)! : e
+        if (!show) continue
+        used.add(alt ?? key)
+        const X0 = Math.round(dpr * (v.x + b.x0 * s)), X1 = Math.round(dpr * (v.x + (b.x0 + b.w) * s))
+        const Y0 = Math.round(dpr * (v.y + b.y0 * s)), Y1 = Math.round(dpr * (v.y + (b.y0 + b.h) * s))
+        ctx.drawImage(show.cv, X0, Y0, X1 - X0, Y1 - Y0)
+      }
+      for (const k of toEvict([...lru].map(([k, e]) => [k, e.cv.width * e.cv.height * 4]), used, BLOCK_BYTES)) lru.delete(k)
+      if (more) requestAnimationFrame(redraw)
+      place(ctx)
+    }
+    // scène : grille à peine visible ; tuiles : trait sombre fin, lisible sur les sols texturés
+    ctx.strokeStyle = map.mode === 'scene' ? 'rgba(255,255,255,.03)' : tuiles ? 'rgba(16,12,8,.25)' : 'rgba(255,255,255,.09)'
     ctx.lineWidth = 1 / v.scale
     ctx.beginPath()
     for (let x = 0; x <= map.cols; x++) { ctx.moveTo(x * CELL, 0); ctx.lineTo(x * CELL, H) }
     for (let y = 0; y <= map.rows; y++) { ctx.moveTo(0, y * CELL); ctx.lineTo(W, y * CELL) }
     ctx.stroke()
 
-    for (const p of shownProps(map, tokens, isMj)) {
+    for (const p of shownProps(map, vis, isMj)) {
       ctx.save()
       // size : icône à l'échelle du bloc, centrée sur la case d'ancrage ; traits à épaisseur constante
       const k = p.size ?? 1
@@ -131,10 +242,26 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
       ctx.restore()
     }
 
+    // nuit, tuiles : halo chaud additif autour des lumières posées visibles (ambiance seulement, le masque décide de ce qu'on voit)
+    if (tuiles && map.vision !== 'jour') {
+      ctx.save()
+      ctx.globalCompositeOperation = 'lighter'
+      for (const l of lightSources(map, state.tokens)) {
+        if (l.radius === VISION[map.vision].radius) continue // vision propre d'un joueur : pas de halo
+        const cx = Math.min(map.cols - 1, Math.max(0, Math.round(l.x))), cy = Math.min(map.rows - 1, Math.max(0, Math.round(l.y)))
+        if (!isMj && !vis[cy * map.cols + cx]) continue
+        const X = (l.x + 0.5) * CELL, Y = (l.y + 0.5) * CELL, R = l.radius * 0.8 * CELL
+        const g = ctx.createRadialGradient(X, Y, 0, X, Y, R)
+        g.addColorStop(0, 'rgba(255,154,74,.3)'); g.addColorStop(0.4, 'rgba(255,154,74,.12)'); g.addColorStop(1, 'rgba(255,154,74,0)')
+        ctx.fillStyle = g; ctx.fillRect(X - R, Y - R, 2 * R, 2 * R)
+      }
+      ctx.restore()
+    }
+
     ctx.font = `${CELL * 0.5}px sans-serif`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    for (const l of map.lights) if (isMj || isVisible(map, tokens, l.x, l.y)) ctx.fillText('🔥', (l.x + 0.5) * CELL, (l.y + 0.5) * CELL)
+    for (const l of map.lights) if (isMj || vis[l.y * map.cols + l.x]) ctx.fillText('🔥', (l.x + 0.5) * CELL, (l.y + 0.5) * CELL)
 
     const active = activeTokenId(state)
     const d = drag.current
@@ -143,7 +270,12 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
       const cx = (at.x + 0.5) * CELL, cy = (at.y + 0.5) * CELL, r = CELL * 0.38
       const look = tokenLook(state, t)
       if (overlay) {
-        // anneaux dessinés par-dessus l'obscurité : tour actif et sélection
+        // anneaux dessinés par-dessus l'obscurité : case refusée par le moteur (joueur), tour actif et sélection
+        const i = at.y * map.cols + at.x
+        if (at !== t && !isMj && (blocked.has(i) || lock?.[i])) {
+          ctx.strokeStyle = 'rgba(255,59,59,.85)'; ctx.lineWidth = 6
+          ctx.beginPath(); ctx.arc(cx, cy, r + 4, 0, Math.PI * 2); ctx.stroke()
+        }
         if (t.id === active) {
           ctx.save()
           ctx.shadowColor = TURN_COLOR; ctx.shadowBlur = 18 * v.scale * dpr
@@ -185,6 +317,19 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
     // les personnages se dessinent par-dessus l'obscurité et le brouillard : un joueur voit toujours son groupe
     for (const t of shown) if (t.playerId) drawToken(t, false)
     for (const t of shown) drawToken(t, true)
+
+    // fantôme de pose (MJ, outil object) : sprite semi-transparent, case rouge si le moteur refuserait
+    const ghost = isMj && tool.kind === 'object' && hover.current && toPlace(tool, hover.current)
+    if (ghost) {
+      const p = spritePlace(ghost), def = TILE[ghost.id], sp = sprites.get(ghost.id)
+      if (sp === undefined) loadSprite(ghost.id, redraw)
+      ctx.save()
+      ctx.translate(p.cx * CELL, p.cy * CELL); ctx.rotate(p.angle)
+      ctx.globalAlpha = 0.55
+      if (sp) ctx.drawImage(sp, (-p.w / 2) * CELL, (-p.h / 2) * CELL, p.w * CELL, p.h * CELL)
+      if (!objectFits(map, ghost)) { ctx.fillStyle = 'rgba(255,59,59,.6)'; ctx.fillRect((-def.w / 2) * CELL, (-def.d / 2) * CELL, def.w * CELL, def.d * CELL) }
+      ctx.restore()
+    }
   })
 
   const cellAt = (e: React.PointerEvent) => {
@@ -192,10 +337,9 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
     const x = Math.floor((e.clientX - rect.left - v.x) / v.scale / CELL), y = Math.floor((e.clientY - rect.top - v.y) / v.scale / CELL)
     return x >= 0 && y >= 0 && x < map.cols && y < map.rows ? { x, y } : null
   }
-  // pinceau brouillard / décor : n'envoie que les cases nouvelles de ce glisser
+  // pinceau brouillard / décor / sol : n'envoie que les cases nouvelles de ce glisser (segment depuis la case précédente)
   const paint = (e: React.PointerEvent, d: Extract<Drag, { kind: 'paint' }>) => {
-    const cell = cellAt(e)
-    const action = cell && brushAction(tool, brushCells(map, cell.x, cell.y, e.shiftKey, d.seen))
+    const action = brushAction(tool, brushCells(map, cellAt(e), e.shiftKey, d))
     if (action) dispatch(action)
   }
 
@@ -209,14 +353,24 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
           if (e.button !== 0) return
           e.currentTarget.setPointerCapture(e.pointerId)
           const cell = cellAt(e)
-          if (isMj && (tool.kind === 'fog' || tool.kind === 'prop')) { drag.current = { kind: 'paint', seen: new Set() }; paint(e, drag.current); return }
-          if (isMj && tool.kind !== 'move') { if (cell) onCell(cell.x, cell.y); return }
+          if (isMj && isBrush(tool)) { drag.current = { kind: 'paint', seen: new Set() }; paint(e, drag.current); return }
+          if (isMj && tool.kind !== 'move') {
+            const o = cell && tool.kind === 'object' && toPlace(tool, cell)
+            if (o) dispatch({ type: 'placeObject', ...o })
+            else if (cell && tool.kind === 'objectErase') dispatch({ type: 'removeObject', x: cell.x, y: cell.y })
+            else if (cell) onCell(cell.x, cell.y)
+            return
+          }
           const t = cell && shown.findLast(t => t.x === cell.x && t.y === cell.y)
           if (!t) { drag.current = { kind: 'pan', moved: false }; return }
           select(t.id)
           if (isMj || t.playerId === me.id) drag.current = { kind: 'token', id: t.id, x: t.x, y: t.y }
         }}
         onPointerMove={e => {
+          if (isMj && tool.kind === 'object') {
+            const c = cellAt(e)
+            if (c?.x !== hover.current?.x || c?.y !== hover.current?.y) { hover.current = c; redraw() }
+          }
           const d = drag.current
           if (!d) return
           if (d.kind === 'pan') { view.current.x += e.movementX; view.current.y += e.movementY; d.moved ||= Math.abs(e.movementX) + Math.abs(e.movementY) > 1 }
@@ -234,6 +388,7 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell }: Map
             redraw()
           }
         }}
+        onPointerLeave={() => { if (hover.current) { hover.current = null; redraw() } }}
         onWheel={e => {
           const rect = e.currentTarget.getBoundingClientRect(), v = view.current
           const scale = Math.min(4, Math.max(0.15, v.scale * Math.exp(-e.deltaY * 0.0015)))

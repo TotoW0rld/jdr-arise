@@ -1,7 +1,7 @@
 import { fitObject, fitSize, objectCells, tokenHp, type Action } from '../game/reducer'
 import { TILE } from '../game/tiles'
 import { CLASSES, type GameState, type MapDef, type MapObject, type Player, type PropKind, type Token } from '../game/types'
-import { isVisible, lightAt, lightSources } from '../game/vision'
+import { LIGHT_EDGE, lightAt, lightSources, lockedCells, zoneGrid } from '../game/vision'
 
 export type MonsterDraft = { name: string; hp: number; init: number; xp: number; atk: string; model?: string }
 /** Outil carte du MJ (les joueurs sont toujours en 'move'). */
@@ -19,7 +19,6 @@ export interface MapProps {
   select: (id: string | null) => void
   tool: Tool
   onCell: (x: number, y: number) => void // clic de case avec un outil ponctuel (torche, monstre)
-  ortho?: boolean // Map3D seulement : caméra orthographique vue de dessus (vue 2D des cartes en tuiles)
 }
 
 export const MONSTER_COLOR = '#e5484d'
@@ -37,12 +36,32 @@ export function tokenLook(state: GameState, t: Token) {
   }
 }
 
-/** Cases touchées par le pinceau en (x, y) (Maj = 3×3), sans celles déjà peintes pendant ce glisser (`seen` est complété). */
-export function brushCells(map: MapDef, x: number, y: number, big: boolean, seen: Set<number>) {
-  const cells: number[] = [], r = big ? 1 : 0
-  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
-    const cx = x + dx, cy = y + dy, i = cy * map.cols + cx
-    if (cx >= 0 && cy >= 0 && cx < map.cols && cy < map.rows && !seen.has(i)) { seen.add(i); cells.push(i) }
+/** Cases d'une grille sur le segment (x0, y0) → (x1, y1), extrémités incluses, dans l'ordre (Bresenham). */
+export function lineCells(x0: number, y0: number, x1: number, y1: number): [number, number][] {
+  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, out: [number, number][] = []
+  for (let err = dx + dy; ;) {
+    out.push([x0, y0])
+    if (x0 === x1 && y0 === y1) return out
+    const e2 = 2 * err
+    if (e2 >= dy) { err += dy; x0 += sx }
+    if (e2 <= dx) { err += dx; y0 += sy }
+  }
+}
+/** Glisser de pinceau en cours : cases déjà peintes et dernière case pointée. */
+export type Stroke = { seen: Set<number>; last?: { x: number; y: number } }
+/**
+ * Cases touchées par le pinceau sur le segment de la case précédente du glisser jusqu'à (x, y) (un mouvement rapide
+ * ne saute pas de case ; Maj = 3×3 sur chaque case du segment), sans celles déjà peintes (`stroke` est complété).
+ * `c` null = pointeur hors carte : le trait est coupé (le retour sur la carte ne peint pas le segment depuis la sortie).
+ */
+export function brushCells(map: MapDef, c: { x: number; y: number } | null, big: boolean, stroke: Stroke) {
+  const from = stroke.last ?? c
+  stroke.last = c ?? undefined
+  if (!c || !from) return []
+  const { x, y } = c, cells: number[] = [], r = big ? 1 : 0
+  for (const [lx, ly] of lineCells(from.x, from.y, x, y)) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    const cx = lx + dx, cy = ly + dy, i = cy * map.cols + cx
+    if (cx >= 0 && cy >= 0 && cx < map.cols && cy < map.rows && !stroke.seen.has(i)) { stroke.seen.add(i); cells.push(i) }
   }
   return cells
 }
@@ -55,14 +74,66 @@ export const brushAction = (tool: Tool, cells: number[]): Action | null =>
 /** L'outil est-il un pinceau (glisser = peindre) ? */
 export const isBrush = (tool: Tool) => tool.kind === 'fog' || tool.kind === 'prop' || tool.kind === 'tile'
 
-/** Décor affiché : tout pour le MJ, seulement les cases visibles pour un joueur (même règle que les monstres). */
-export const shownProps = (map: MapDef, tokens: Token[], isMj: boolean) =>
-  (map.props ?? []).filter(p => isMj || isVisible(map, tokens, p.x, p.y))
+/**
+ * Cases cachées comme une zone verrouillée : `lockedCells`, plus, si `onlyZone` est donné (index de `mapZones`),
+ * toutes les cases hors de cette zone (le joueur en 3D ne voit que la zone de son pion). null = aucune.
+ */
+function outOfZone(map: MapDef, onlyZone?: number): Uint8Array | null {
+  const lock = lockedCells(map)
+  if (onlyZone === undefined || !lock) return lock
+  const g = zoneGrid(map)
+  return lock.map((v, i) => (v || g[i] !== onlyZone ? 1 : 0))
+}
+
+/**
+ * Cases visibles par les joueurs (1 = visible), index y * cols + x : exactement `isVisible` sur chaque case, mais calculé
+ * en une passe (chaque source ne parcourt que les cases de son rayon). À mémoriser côté composant (useMemo).
+ * `onlyZone` : en plus, seules les cases de cette zone (index de `mapZones`) sont visibles.
+ */
+export function visibleCells(map: MapDef, tokens: Token[], onlyZone?: number): Uint8Array {
+  const { cols, rows } = map, vis = new Uint8Array(cols * rows), lock = outOfZone(map, onlyZone)
+  if (map.vision === 'jour') vis.fill(1)
+  else for (const l of lightSources(map, tokens)) {
+    const one = [l] // lightAt ≥ 0,5 ⇔ distance ≤ rayon : seules les cases du carré englobant
+    for (let y = Math.max(0, Math.ceil(l.y - l.radius)); y <= Math.min(rows - 1, Math.floor(l.y + l.radius)); y++)
+      for (let x = Math.max(0, Math.ceil(l.x - l.radius)); x <= Math.min(cols - 1, Math.floor(l.x + l.radius)); x++)
+        if (lightAt(one, x, y) >= 0.5) vis[y * cols + x] = 1
+  }
+  for (let i = 0; i < vis.length; i++) if ((map.fog && map.revealed[i] !== '1') || lock?.[i]) vis[i] = 0
+  return vis
+}
+
+/** Décor affiché : tout pour le MJ, seulement les cases visibles (`visibleCells`) pour un joueur (même règle que les monstres). */
+export const shownProps = (map: MapDef, vis: Uint8Array, isMj: boolean) =>
+  (map.props ?? []).filter(p => isMj || vis[p.y * map.cols + p.x])
     .map(p => (p.size ? { ...p, size: fitSize(p.x, p.y, p.size, map.cols, map.rows) } : p))
 
 /** Objets (mode tuiles) affichés : tout pour le MJ ; un joueur voit un objet si au moins une case de son empreinte est visible. */
-export const shownObjects = (map: MapDef, tokens: Token[], isMj: boolean) =>
-  (map.objects ?? []).filter(o => TILE[o.id] && (isMj || objectCells(o, TILE[o.id], map.cols).some(i => isVisible(map, tokens, i % map.cols, Math.floor(i / map.cols)))))
+export const shownObjects = (map: MapDef, vis: Uint8Array, isMj: boolean) =>
+  (map.objects ?? []).filter(o => TILE[o.id] && (isMj || objectCells(o, TILE[o.id], map.cols).some(i => vis[i])))
+
+/**
+ * Clé de partage d'une texture glTF entre modèles (`Tiles3D`) : URL de son image, résolue depuis le dossier du .glb
+ * (`path`, comme GLTFLoader) et normalisée (`../`). null = image embarquée ou absente (pas partagée).
+ */
+export function imageKey(json: { textures?: { source?: number }[]; images?: { uri?: string }[] }, path: string, texture: number): string | null {
+  const uri = json.images?.[json.textures?.[texture]?.source ?? -1]?.uri
+  return uri && !uri.startsWith('data:') ? new URL(uri, new URL(path, 'http://local/')).href : null
+}
+
+/**
+ * Rendu 3D des objets en tuiles : les objets « spéciaux » (clé `y * cols + x` de leur case d'ancrage dans `special` :
+ * estompés, toit ouvert) restent seuls ; les autres sont regroupés par id de modèle (un `InstancedMesh` par groupe et par partie du modèle).
+ */
+export function instanceGroups(objects: MapObject[], special: Set<number>, cols: number) {
+  const groups = new Map<string, MapObject[]>(), alone: MapObject[] = []
+  for (const o of objects) {
+    if (special.has(o.y * cols + o.x)) { alone.push(o); continue }
+    if (!groups.has(o.id)) groups.set(o.id, [])
+    groups.get(o.id)!.push(o)
+  }
+  return { groups: [...groups], special: alone }
+}
 
 /** La pose de cet objet serait-elle acceptée par le moteur (`placeObject`) ? Même règle : `fitObject` contre les cases déjà prises. */
 export const objectFits = (map: MapDef, o: MapObject) =>
@@ -71,26 +142,52 @@ export const objectFits = (map: MapDef, o: MapObject) =>
 /** Échantillons d'obscurité par côté de case (le masque est lissé à l'affichage : bord doux). */
 export const SHADE_K = 4
 /**
- * Masque obscurité + brouillard commun à la 2D et à la 3D : un canvas (cols·K + 2) × (rows·K + 2), couleur du fond, alpha = ce qui est caché.
- * Une marge d'un échantillon tout autour (hors carte = caché) évite que le lissage laisse fuir le bord : l'afficher en recadrant cette marge.
- * Joueur : noir hors lumière (`lightAt`) et sur le brouillard. MJ : semi-transparent (0,35 obscurité, 0,4 brouillard).
- * null en plein jour sans brouillard.
+ * Masque obscurité + brouillard + zones verrouillées commun à la 2D et à la 3D : alpha (0–255 = caché) de chaque échantillon
+ * d'une grille (cols·K + 2) × (rows·K + 2), ligne par ligne. Une marge d'un échantillon tout autour (hors carte = caché) évite
+ * que le lissage laisse fuir le bord : l'afficher en recadrant cette marge.
+ * Joueur : noir hors lumière (`lightAt`, sans mémoire), opaque sur le brouillard et les zones verrouillées.
+ * MJ : semi-transparent (0,35 obscurité, 0,4 brouillard et zone verrouillée). null en plein jour sans brouillard ni exploration.
+ * `onlyZone` (joueur en 3D) : les cases hors de cette zone sont cachées comme une zone verrouillée.
  */
-export function shadeCanvas(map: MapDef, tokens: Token[], isMj: boolean): HTMLCanvasElement | null {
-  const dark = map.vision === 'jour' ? 0 : isMj ? 0.35 : 1, fog = isMj ? 0.4 : 1
-  if (!dark && !map.fog) return null
+export function shadeAlpha(map: MapDef, tokens: Token[], isMj: boolean, onlyZone?: number): Uint8ClampedArray | null {
+  const dark = map.vision === 'jour' ? 0 : isMj ? 0.35 : 1, fog = isMj ? 0.4 : 1, lock = outOfZone(map, onlyZone)
+  if (!dark && !map.fog && !lock) return null
   const K = SHADE_K, w = map.cols * K + 2, h = map.rows * K + 2
-  const sources = lightSources(map, tokens)
+  // échantillon i ↔ coordonnée de case (i − 0,5)/K − 0,5 ; chaque source n'éclaire que les échantillons à sa portée
+  const light = new Float32Array(w * h), at = (i: number) => (i - 0.5) / K - 0.5, idx = (c: number) => (c + 0.5) * K + 0.5
+  if (dark) for (const l of lightSources(map, tokens)) {
+    const one = [l], R = l.radius + LIGHT_EDGE / 2
+    for (let j = Math.max(0, Math.floor(idx(l.y - R))); j <= Math.min(h - 1, Math.ceil(idx(l.y + R))); j++)
+      for (let i = Math.max(0, Math.floor(idx(l.x - R))); i <= Math.min(w - 1, Math.ceil(idx(l.x + R))); i++) {
+        const v = lightAt(one, at(i), at(j))
+        if (v > light[j * w + i]) light[j * w + i] = v
+      }
+  }
+  const out = new Uint8ClampedArray(w * h)
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const x = Math.floor((i - 1) / K), y = Math.floor((j - 1) / K) // case de l'échantillon (marge : hors carte)
+    const outside = x < 0 || y < 0 || x >= map.cols || y >= map.rows
+    // marge : verrouillée comme la case voisine (une carte toute débloquée n'a pas de liseré)
+    const near = Math.min(map.rows - 1, Math.max(0, y)) * map.cols + Math.min(map.cols - 1, Math.max(0, x))
+    const f = (map.fog && (outside || map.revealed[y * map.cols + x] !== '1')) || lock?.[near] ? fog : 0
+    const k = j * w + i
+    if (f === 1) { out[k] = 255; continue } // déjà opaque : pas de calcul d'obscurité
+    const d = dark * (1 - light[k])
+    out[k] = Math.round(255 * (1 - (1 - d) * (1 - f)))
+  }
+  return out
+}
+
+/** `shadeAlpha` en canvas (couleur du fond, alpha = caché), pour la 2D (drawImage) et la 3D (CanvasTexture). */
+export function shadeCanvas(map: MapDef, tokens: Token[], isMj: boolean): HTMLCanvasElement | null {
+  const a = shadeAlpha(map, tokens, isMj)
+  return a && alphaCanvas(a, map.cols * SHADE_K + 2, map.rows * SHADE_K + 2)
+}
+export function alphaCanvas(a: Uint8ClampedArray, w: number, h: number): HTMLCanvasElement {
   const cv = document.createElement('canvas')
   cv.width = w; cv.height = h
   const c = cv.getContext('2d')!, img = c.createImageData(w, h)
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-    const x = Math.floor((i - 1) / K), y = Math.floor((j - 1) / K) // case de l'échantillon (marge : hors carte)
-    const d = dark && dark * (1 - lightAt(sources, (i - 0.5) / K - 0.5, (j - 0.5) / K - 0.5))
-    const out = x < 0 || y < 0 || x >= map.cols || y >= map.rows
-    const f = map.fog && (out || map.revealed[y * map.cols + x] !== '1') ? fog : 0
-    img.data.set([5, 7, 11, Math.round(255 * (1 - (1 - d) * (1 - f)))], (j * w + i) * 4)
-  }
+  for (let k = 0, p = img.data; k < a.length; k++) { p[k * 4] = 5; p[k * 4 + 1] = 7; p[k * 4 + 2] = 11; p[k * 4 + 3] = a[k] }
   c.putImageData(img, 0, 0)
   return cv
 }

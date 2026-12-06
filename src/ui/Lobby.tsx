@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Role } from '../game/types'
 import { hostGame, joinGame, useSession } from '../net/session'
-import { deleteSave, listSaves, parseSave, type Save } from '../net/storage'
+import { deleteSave, listSaves, parseSave, savedHost, type Save } from '../net/storage'
 import { Btn, Win, readFile } from './kit'
 
 const RolePick = ({ role, set }: { role: Role; set: (r: Role) => void }) => (
@@ -54,7 +54,7 @@ export function Lobby() {
                     {saves.map(s => (
                       <li key={s.state.code} className="flex items-center gap-2 text-sm">
                         <span className="font-mono text-accent">{s.state.code}</span>
-                        <span className="text-dim flex-1 truncate">{new Date(s.savedAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} · {Object.keys(s.state.players).length} joueur(s)</span>
+                        <span className="text-dim flex-1 truncate">{new Date(s.savedAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} · {Object.keys(s.state.players).length} joueur(s) · vous : {savedHost(s)?.name ?? name.trim()}</span>
                         <Btn disabled={!ready} onClick={() => host(s)}>Reprendre</Btn>
                         <Btn danger aria-label={`Supprimer la sauvegarde ${s.state.code}`} onClick={() => confirm(`Supprimer définitivement la sauvegarde ${s.state.code} ?`) && deleteSave(s.state.code).then(refresh)}>✕</Btn>
                       </li>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { activeMap, viewFor } from '../game/reducer'
+import { viewFor } from '../game/reducer'
 import { rank, unlockedSkills } from '../game/rules'
 import { CLASSES, type GameState, type Skill } from '../game/types'
 import { dispatch, leaveGame, type Session } from '../net/session'
@@ -44,8 +44,8 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
 
   const tool: Tool = isMj ? gmTool : { kind: 'move' }
   const players = Object.values(state.players)
-  // carte en tuiles : la vue 2D est la scène 3D vue du dessus (caméra orthographique)
-  const MapView = view === '2d' && activeMap(state).mode !== 'tuiles' ? Map2D : Map3D
+  // vue 2D : canvas (image, ou sprites précalculés pour une carte en tuiles) ; vue 3D : three
+  const MapView = view === '2d' ? Map2D : Map3D
 
   const onCell = (x: number, y: number) => {
     if (tool.kind === 'light') dispatch({ type: 'toggleLight', x, y })
@@ -57,7 +57,7 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
 
   return (
     <div className="h-full relative overflow-hidden" style={c ? ({ '--accent': CLASSES[c.classId].accent } as React.CSSProperties) : undefined}>
-      <MapView state={state} assets={session.assets} me={me} selected={selected} select={select} tool={tool} onCell={onCell} ortho={view === '2d'} />
+      <MapView state={state} assets={session.assets} me={me} selected={selected} select={select} tool={tool} onCell={onCell} />
       <DiceTray log={state.log} />
 
       {/* calque d'interface : seuls les panneaux captent la souris, la carte reste jouable entre eux */}

@@ -1,7 +1,7 @@
 # Données : fiches, extraction, Drive
 
 Code : `fiches/`, `scripts/extract-classes.mjs`, `src/data/classes.json` (généré), `importCharacter` dans `src/game/rules.ts`.
-Modèles 3D des cartes en tuiles : `scripts/kenney.mjs` et `scripts/medieval.mjs`, `public/kenney/` et `public/medieval/` (générés), `src/game/tiles.ts` (catalogue `TILES`), `src/game/sampleVillage.ts`, `src/game/sampleTavern.ts`, `src/game/sampleAlley.ts`, `src/game/tiles.test.ts`.
+Modèles 3D des cartes en tuiles : `scripts/kenney.mjs`, `scripts/medieval.mjs` et `scripts/nature.mjs`, `public/kenney/`, `public/medieval/` et `public/nature/` (générés), `src/game/tiles.ts` (catalogue `TILES`), `src/game/sampleVillage.ts`, `src/game/sampleTavern.ts`, `src/game/sampleAlley.ts`, `src/game/sampleBigVillage.ts`, `src/game/tiles.test.ts`. Sprites 2D : `scripts/sprites.mjs` (+ `scripts/sprites.html`, `scripts/sprites-page.js`), `public/sprites/` (générés).
 
 ## Sources Google Drive
 
@@ -42,7 +42,7 @@ Provenance : packs de [Kenney](https://kenney.nl), licence **CC0** (domaine publ
 
 **Ce qui est copié** : une sélection de 91 modèles (~2,8 Mo de `.glb`, 3,0 Mo avec textures et licences ; budget ≤ 4 Mo) sur ~720, pour les cartes village (étage de la tour), extérieur (forêt, lac) et donjon : sols, murs et portes, maisons, arbres, rochers, buissons, étals, fontaine, clôtures, escaliers, ponton, couloirs et salle de donjon ; mobilier du Mini Dungeon (tonneau, coffre, table, chaise, jarre, piège, éboulis, étai et charpente de bois, bannière, panoplie d'armes) ; caisses du Survival Kit (`box`, `box-large`). Tonneau et coffre : ceux du Mini Dungeon (bois cerclé, plus proches du Fantasy Town) plutôt que ceux du Survival Kit (fût rouge). Feux de camp du Survival Kit non pris (`n-feu` suffit). Les packs complets pèsent des dizaines de Mo : seul ce qui sert est servi aux joueurs. Aucun pack n'a de torche murale (substituts : `v-lanterne`, `n-feu`).
 
-**`public/kenney/` est généré** : ne pas l'éditer, relancer `node scripts/kenney.mjs <dossier>` où `<dossier>` contient les six packs dézippés (`fantasy-town-kit/`, `nature-kit/`, `castle-kit/`, `modular-dungeon-kit/`, `mini-dungeon/`, `survival-kit/`). Le script vide et réécrit `public/kenney/`, puis affiche chaque modèle avec sa taille et sa boîte englobante (à comparer à l'empreinte du catalogue).
+**`public/kenney/` est généré** : ne pas l'éditer (seule exception : `--recolor`, voir « Couleurs du Nature Kit »), relancer `node scripts/kenney.mjs <dossier>` où `<dossier>` contient les six packs dézippés (`fantasy-town-kit/`, `nature-kit/`, `castle-kit/`, `modular-dungeon-kit/`, `mini-dungeon/`, `survival-kit/`). Le script vide et réécrit `public/kenney/`, puis affiche chaque modèle avec sa taille et sa boîte englobante (à comparer à l'empreinte du catalogue).
 
 ### Ce que fait le script
 
@@ -52,7 +52,30 @@ Provenance : packs de [Kenney](https://kenney.nl), licence **CC0** (domaine publ
 - **Origine au centre de l'empreinte** (en x et z). Murs, clôtures, haies : le pack les pose sur le bord +x de la case ; ils sont recentrés dans leur case et tournés pour courir le long de x, face avant (porte, volets) vers +z.
 - **Avant = +z (sud) à rot 0** : porte des maisons, face des murs, bas des escaliers (on monte vers le nord). Couloir droit : murs au nord et au sud (passage est‑ouest) ; angle : murs au sud et à l'est ; T : mur au sud ; cul‑de‑sac : ouvert à l'est. Ces sens viennent d'une analyse des sommets, pas d'un rendu : à confirmer à l'œil.
 - **Métal à 0** sur tous les matériaux : le Nature Kit (export UniGLTF, couleurs unies) a `metallicFactor: 1`, rendu presque noir sans carte d'environnement.
-- **Couleurs du Nature Kit** (`build`, pièces marquées `nature` par `part`) : le pack recopie les couleurs sRGB de son `.mtl` (`Kd`) telles quelles dans `baseColorFactor`, qui est **linéaire** en glTF ; three les éclaircissait (tout délavé). Tous ses facteurs sont convertis de sRGB en linéaire (`srgbToLinear`, formule sRGB exacte). Puis `NATURE_COLORS` remplace, par nom de matériau, l'herbe `grass` (le pack la veut sarcelle, 44,216,184) l'eau `water` (cyan pâle, 176,244,255) les feuillages `leafsGreen`/`leafsDark` (sarcelle, 41,201,171 et 43,166,170 ; arbres, nénuphar) et la terre `dirt`/`dirtDark` (terre cuite, 226,131,87 et 181,104,69 ; chemin, rives, rochers `rock_largeA`/`rock_tallA` ; l'écorce `woodBark` est un autre matériau, non touché) par des facteurs linéaires calculés pour qu'une face au sol, sous l'éclairage des tuiles de `Map3D` (ambiante 0,7 + directionnelle 1,6 en plein jour, ACES), sorte à l'écran en **herbe 105,165,70**, **eau 65,130,200** (proches du vert et du bleu de la texture du Fantasy Town, l'herbe plus chaude), **feuillage 80,150,55** **feuillage sombre 45,110,50** (plus sombres et plus saturés que l'herbe : les arbres se détachent du sol), **terre battue 165,130,90** et **berge 125,95,65**. `grass` sert aussi aux rives (côté terre), au buisson, aux rochers et à la fleur. Écran estimé avant → après pour une face au sol : écorce 204,172,147 → 199,116,70, bois 211,178,155 → 216,131,85, pierre 194,203,204 → 172,195,198. Eau opaque et mate, comme le reste. Les autres packs ne sont pas touchés : couleur par texture, facteur absent (blanc), sauf l'eau des fontaines du Fantasy Town (`[0.19, 0.72, 1, 0.6]`, valeur linéaire d'origine Blender, laissée telle quelle).
+- **Couleurs du Nature Kit** (`build`, pièces marquées `nature` par `part`) : le pack recopie les couleurs sRGB de son `.mtl` (`Kd`) telles quelles dans `baseColorFactor`, qui est **linéaire** en glTF ; three les éclaircissait (tout délavé). Ses facteurs sont convertis de sRGB en linéaire (`srgbToLinear`), puis `NATURE_COLORS` remplace **chaque** matériau du pack par une teinte terne accordée aux modèles médiévaux texturés (les couleurs vives d'origine faisaient « jouet » à côté). Eau opaque et mate, comme le reste. Les autres packs ne sont pas touchés : couleur par texture, facteur absent (blanc), sauf l'eau des fontaines du Fantasy Town (`[0.19, 0.72, 1, 0.6]`, valeur linéaire d'origine Blender, laissée telle quelle).
+  - **Étalonnage** : chaque facteur est calculé pour qu'une face au sol, dans le rendu des sprites 2D (lumière de `sprites-page.js`, ACES, désaturation 0,65 vers le gris chaud de `shadePatch`), sorte en la couleur « après » de la table. Modèle ajusté sur les sprites précédents (écart moyen 1,4 sur 255), puis vérifié en remesurant les sprites (moyenne des pixels opaques). Repères médiévaux mesurés de la même façon : `m-herbe` 85,85,58, `m-terre` 167,157,110, `m-tonneau` 105,75,56, `m-caisse` 114,81,56. La 3D a la même chaîne (même désaturation, lumière proche) : Kenney et médiéval restent cohérents entre eux.
+  - **Retoucher sans les packs** : modifier `NATURE_COLORS` puis `node scripts/kenney.mjs --recolor` (réécrit seulement les facteurs des matériaux nommés dans les `.glb` déjà générés de `public/kenney/nature-kit/`, géométrie inchangée, idempotent), puis `npm run sprites`. Une régénération complète depuis les packs donne le même résultat.
+
+  | Matériau | Utilisé par | Avant (sprite, face au sol) | Après | Facteur linéaire |
+  |---|---|---|---|---|
+  | `grass` | sol `n-herbe`, rives (côté terre), buisson, dessus des rochers, tige des fleurs | 153,182,112 vert vif | **92,100,62** vert olive grisé (mesuré 96,104,68) | 0.099, 0.139, 0.05 |
+  | `water` | `n-eau`, rives | 119,154,186 bleu | **58,76,80** gris-bleu-vert sombre (mesuré 66,81,83) | 0.046, 0.095, 0.12 |
+  | `dirt` | chemin, rives, rochers | 189,161,126 | **160,140,104** terre battue | 0.301, 0.223, 0.108 |
+  | `dirtDark` | berge des rives | 153,125,96 | **118,100,78** | 0.171, 0.127, 0.08 |
+  | `leafsGreen` | chêne, arbre, nénuphar | 130,167,95 | **72,92,52** vert mousse | 0.064, 0.129, 0.039 |
+  | `leafsDark` | pin, sapin, nénuphar | 88,129,78 | **48,66,52** vert sapin | 0.037, 0.081, 0.057 |
+  | `leafsFall` | arbre d'automne, barque | 220,169,106 | **150,100,58** roux terne | 0.315, 0.116, 0.029 |
+  | `woodBark` | écorce (arbres, souche, tronc, bûches, pont) | 208,153,112 | **112,92,74** brun gris | 0.16, 0.111, 0.077 |
+  | `woodBarkDark` | écorce des pins, jarre | 195,137,110 | **84,70,60** | 0.103, 0.077, 0.064 |
+  | `woodBirch` | tronc de l'arbre d'automne | 230,221,206 | **196,190,176** | 0.459, 0.471, 0.417 |
+  | `wood` | planches (pont, barque, barrière, jarre, tente) | 221,168,127 | **140,112,84** | 0.242, 0.147, 0.081 |
+  | `woodDark` | barrière | 188,125,91 | **100,80,62** | 0.137, 0.091, 0.059 |
+  | `woodInner` | cœur coupé (souche, tronc, bûches) | 225,211,191 | **178,154,118** | 0.395, 0.266, 0.133 |
+  | `colorRed` | fleurs, champignons, nénuphar, tente | 197,94,89 | **140,62,52** rouge brique | 0.318, 0.051, 0.036 |
+  | `stone` | pont, feu de camp, colonne | 207,213,204 (cyan pâle dans le pack) | **150,148,140** | 0.228, 0.254, 0.256 |
+  | `stoneDark` | colonne | 181,187,180 | **110,109,104** | 0.133, 0.149, 0.155 |
+  | `_defaultMat` | pied des champignons, grand rocher, colonne | 231,225,214 (blanc) | **205,200,188** blanc cassé | 0.532, 0.564, 0.529 |
+
 - **Mini Dungeon** : bannière suspendue au bord nord de sa case, face au sud (à poser au pied d'un mur) ; `armes` = lance, épée et deux boucliers assemblés contre le bord nord de la case. Coffre et piège ont une animation (ignorée).
 - **Assemblages** (`house`, tour) : maisons du village construites avec les pièces modulaires du Fantasy Town Kit (murs posés sur le bord des cases, porte au milieu de la façade sud, toit pyramidal étiré sur l'empreinte) : `maison-pierre` 2 × 2, `maison-bois` 2 × 2 à étage, `maison-longue` 3 × 2, `grande-maison` 3 × 3 ; `tour` du château = base + étage à fenêtres + toit. Une pièce répétée partage ses maillages dans le fichier.
 - **Rives** : un sol ne tourne pas (`tiles` ne stocke que l'id), d'où une variante par côté (`rive-n/e/s/o`, terre du côté nommé) et par coin extérieur (`rive-no/ne/se/so`).
@@ -66,11 +89,26 @@ Côté rendu : charger avec `import.meta.env.BASE_URL + def.file` ; un `.glb` ch
 
 ### Catalogue (`src/game/tiles.ts`)
 
-`TILES` : une ligne par entrée, contrat `TileDef`. Ids préfixés par catégorie (`v-` village, `n-` nature, `c-` château, `d-` donjon), **stables** (ils sont dans les sauvegardes : ne pas renommer). `kind: 'sol'` = 1 × 1, sans rotation, peint au pinceau (`MapDef.tiles`) ; `kind: 'objet'` = posé avec `rot` (quarts de tour), empreinte `w` × `d` en cases avant rotation (rot impair : échangées), `(x, y)` = coin haut‑gauche de l'empreinte. Le modèle se place au centre de l'empreinte : `(x + w'/2, 0, y + d'/2)` en coordonnées de la carte 3D. Rotation conseillée : `rotation.y = −rot × π/2` (sens horaire vu de dessus, nord en haut). `scale`/`y` : inutilisés (tout est normalisé dans le fichier), réservés à une retouche sans relancer le script. Quelques modèles débordent légèrement de leur empreinte (toits, arbres, rochers) : c'est voulu.
+`TILES` : une ligne par entrée, contrat `TileDef`. Ids préfixés par catégorie (`v-` village, `n-` nature, `c-` château, `d-` donjon, `m-` médiéval, y compris la végétation Quaternius), **stables** (ils sont dans les sauvegardes : ne pas renommer). `kind: 'sol'` = 1 × 1, sans rotation, peint au pinceau (`MapDef.tiles`) ; `kind: 'objet'` = posé avec `rot` (quarts de tour), empreinte `w` × `d` en cases avant rotation (rot impair : échangées), `(x, y)` = coin haut‑gauche de l'empreinte. Le modèle se place au centre de l'empreinte : `(x + w'/2, 0, y + d'/2)` en coordonnées de la carte 3D. Rotation conseillée : `rotation.y = −rot × π/2` (sens horaire vu de dessus, nord en haut). `scale`/`y` : inutilisés (tout est normalisé dans le fichier), réservés à une retouche sans relancer le script. Quelques modèles débordent légèrement de leur empreinte (toits, arbres, rochers) : c'est voulu.
 
 `sampleVillage()` (`src/game/sampleVillage.ts`) : « Village de l'étage 1 », 24 × 18, fait à la main (place pavée et fontaine, 6 maisons, étals, lanternes, lac au sud avec ponton et barque).
 
-`src/game/tiles.test.ts` vérifie : ids uniques, fichiers présents dans `public/`, champs valides (dont `light`/`lightY`), et que chaque carte d'exemple (`sampleVillage`, `sampleTavern`, `sampleAlley`) n'utilise que des ids connus du bon `kind`, sans objet hors grille ni chevauchement, et que `cleanObjects` n'en refuse aucun.
+`sampleBigVillage()` (`src/game/sampleBigVillage.ts`) : « Village de l'étage 1 (grand) », 80 × 80, tuiles médiévales, `explore: true` avec 10 zones nommées. Lac à l'est (x ≥ 64, rives `n-rive-*`, rectangle faute de coin intérieur), place du marché au centre (puits, étals, 4 lanternes ; la case (40, 40) reste libre pour l'apparition des pions), rues nord et est pavées, ouest et sud en terre, traverses en y 16–17 et y 62–63. Taverne en murs (x 48–59, y 28–37, porte au sud, cheminée sur le mur est), forge dans le quartier ouest, ferme et verger au sud, champs en sillons au sud-ouest, forêt à l'ouest tirée par un PRNG à graine fixe (mulberry32 : déterministe). Environ 580 objets dont 31 lumineux.
+
+| Zone (`id`) | Rectangles [x, y, w, h] |
+|---|---|
+| Place du marché (`place`) | [32, 32, 16, 16] |
+| Taverne du Lac (`taverne`) | [48, 26, 14, 22] |
+| Ruelles nord (`nord`) | [26, 0, 22, 32] |
+| Clos des pêcheurs (`clos`) | [48, 0, 14, 26] |
+| Quartier des artisans (`artisans`) | [14, 32, 18, 20] |
+| Lisière de la forêt (`foret`) | [0, 0, 26, 32], [0, 32, 14, 20] |
+| Champs du sud (`champs`) | [0, 52, 32, 28] |
+| Faubourg sud (`faubourg`) | [32, 48, 30, 32] |
+| Rive du lac (`rive`) | [62, 0, 18, 32], [62, 48, 18, 32] |
+| Ponton (`ponton`) | [62, 32, 18, 16] |
+
+`src/game/tiles.test.ts` vérifie : ids uniques, fichiers présents dans `public/`, champs valides (dont `light`/`lightY`), et que chaque carte d'exemple (`sampleVillage`, `sampleTavern`, `sampleAlley`, `sampleBigVillage`) n'utilise que des ids connus du bon `kind`, sans objet hors grille ni chevauchement, et que `cleanObjects` n'en refuse aucun. Pour `sampleBigVillage` en plus : 80 × 80, 6 à 10 zones couvrant chaque case une fois, ≤ 1500 objets et ≤ 60 lumières, (40, 40) hors de `blockedCells`, et un parcours en largeur depuis (40, 40) atteint chaque zone.
 
 ### Ajouter un modèle
 
@@ -177,4 +215,124 @@ Cartes d'exemple, faites à la main sans aléatoire :
 2. Relancer le script et lire la boîte affichée.
 3. Ajouter la ligne `m-` dans `TILES` : `w`/`d` = boîte arrondie, `height` = y max. Ajouter `light`/`lightY` pour une flamme.
 4. Lancer `npm test`.
+5. Relancer `npm run sprites` (sprite 2D du nouveau modèle).
 
+## Modèles 3D nature (Quaternius, `public/nature/`)
+
+Végétation texturée qui remplace les arbres, buissons et rochers Kenney (qui font « jouet ») dans le grand village. Au catalogue `TILES` sous des ids `m-…` (onglet Médiéval), voir « Catalogue et habillage » plus bas.
+
+| Source | Version | Licence | Page | Utilisé pour |
+|---|---|---|---|---|
+| Quaternius, Stylized Nature MegaKit | Standard (gratuite, 68 modèles sur 116) | CC0 | https://quaternius.com | arbres, buissons, herbe, fleurs, fougère, champignons, rochers, cailloux, pierres de chemin |
+
+Licence copiée dans `public/nature/License-Quaternius-Stylized-Nature.txt`.
+
+**`public/nature/` est généré** : ne pas l'éditer. Relancer `node scripts/nature.mjs <pack> <outils>` :
+- `<pack>` = dossier dézippé du kit (contient `glTF/` et `License_Standard.txt`) ;
+- `<outils>` = dossier hors du dépôt où `sharp` est installé (comme pour le médiéval).
+
+Le script vide et réécrit `public/nature/`, puis affiche chaque modèle avec sa taille, ses triangles et sa boîte englobante. Déterministe : deux exécutions donnent les mêmes octets (vérifié par empreintes SHA-256).
+
+**Poids** (budget ≈ 6 Mo) : 37 `.glb` = 3,1 Mo ; `textures/` = 14 fichiers, 0,7 Mo ; total 3,8 Mo.
+
+### Ce que fait le script
+
+- **Échelle réelle, 1 case = 1 m.** Le kit est en mètres pour les arbres : échelle 1 (feuillus 6,8 à 9,2 m, pins 7 à 10 m, arbre mort 9,2 m). Les arbres tordus (16 à 19 m dans le pack) sont ramenés à 11,5 m (0,62 et 0,74 : la hauteur du catalogue doit rester sous 12). Herbe, fleurs, fougère et champignons sont géants dans le pack (herbe de 1 à 1,8 m) : réduits (herbe 0,3, fleurs 0,25, fougère 0,3, champignons 0,5).
+- **Centre** : un arbre est centré sur le pied de son tronc (moyenne des sommets d'écorce sous 0,5 m) : la case bloquante est le tronc, le houppier déborde de 2 à 5 m. Le reste est centré sur sa boîte ; un assemblage d'habillage est recentré en bloc sur sa boîte (`recenter`).
+- **Hauteur** : le sol du pack reste à y = 0 ; racines et base des rochers sont enterrées de 0,01 à 0,34 m, comme dans le pack (pas de coupe visible au pied).
+- **Un nœud** `root` par fichier, avec un enfant par pièce (échelle, rotation, position) ; une même pièce répétée réutilise son maillage (`build`).
+- **Un maillage** Attribut `COLOR_0` retiré : c'est un masque de vent pour le shader du pack (gris, jusqu'à 0,24 pour la fougère), three l'aurait multiplié à la couleur.
+- **Matériaux** : métal 0, rugosité 0,85, double face partout. Feuilles et fleurs en `alphaMode: MASK` (`alphaCutoff` 0,5). L'herbe est en lames modélisées sur une texture opaque en bandes de couleur : double face, sans alpha. Écorce opaque (le pack la déclarait MASK sans alpha).
+- **Vue à la première personne prévue** : tout est en 3D complète (pas de plan visible seulement de dessus). Écorces en 1024 avec carte de normales en 512 (relief du tronc de près) ; feuillages en 1024.
+- **Textures partagées** dans `public/nature/textures/`, URI relatives, une fois chacune :
+
+  | Texture | Format | Taille | Utilisée par |
+  |---|---|---|---|
+  | `Bark_NormalTree`, `Bark_TwistedTree`, `Bark_DeadTree` | JPEG | 1024 | troncs |
+  | `Bark_NormalTree_Normal`, `Bark_DeadTree_Normal` | JPEG | 512 | normales (le pack a la même pour l'arbre tordu et l'arbre mort) |
+  | `Leaves_NormalTree_C`, `Leaf_Pine_C`, `Leaves_TwistedTree`, `Leaves` | PNG à palette (alpha) | 1024 | feuillus et buisson fleuri, pins, arbres tordus et buisson, fougère et tiges des fleurs |
+  | `Flowers` | PNG à palette (alpha) | 512 | fleurs, buisson fleuri |
+  | `Rocks_Diffuse` | JPEG | 1024 | rochers |
+  | `PathRocks_Diffuse`, `Mushrooms` | JPEG | 512 | cailloux, pierres de chemin, champignons |
+  | `Grass` | JPEG | 256 | herbe |
+
+  PNG retenu pour l'alpha (lu par `GLTFLoader` sans extension, contrairement au WebP qui demande `EXT_texture_webp`).
+- **Couleurs ternies** (`GRADE`, saturation et luminosité baissées) : le pack est très saturé (feuilles à bleu 0). Le feuillage des arbres tordus est rouge vif dans le pack : on prend son masque blanc (`Leaves_TwistedTree`, en niveaux de gris) teinté par `baseColorFactor` vert olive (72, 92, 42 sRGB) ; le buisson simple réutilise ce masque en plus sombre (62, 84, 40). Écorce des feuillus ternie davantage (saturation 0,45, luminosité 0,7) : rouge-rose vue de dessus sinon.
+
+### Modèles
+
+Taille = boîte en m (= cases), houppier compris ; triangles du pack (inchangés).
+
+| Fichier | Modèle du pack | Échelle | Triangles | Hauteur | Emprise au sol (x × z) |
+|---|---|---|---|---|---|
+| `feuillu-1` | CommonTree_3 | 1 | 3 505 | 9,2 | 4,1 × 4,3 |
+| `feuillu-2` | CommonTree_4 | 1 | 4 066 | 9,2 | 3,8 × 3,8 |
+| `feuillu-3` | CommonTree_5 | 1 | 3 182 | 6,8 | 3,7 × 4,2 |
+| `pin-1` | Pine_1 | 1 | 3 947 | 7,1 | 4,9 × 4,5 |
+| `pin-2` | Pine_4 | 1 | 3 370 | 10 | 5,8 × 5,4 |
+| `pin-3` | Pine_5 | 1 | 1 646 | 8,5 | 6,4 × 6,2 |
+| `arbre-tordu-1` | TwistedTree_2 | 0,62 | 9 134 | 11,6 | 6,6 × 5,7 |
+| `arbre-tordu-2` | TwistedTree_5 | 0,74 | 10 104 | 11,4 | 7 × 7 |
+| `arbre-mort` | DeadTree_1 | 1 | 6 169 | 9,2 | 6,2 × 5,8 |
+| `buisson` | Bush_Common | 1 | 900 | 1,35 | 1,9 × 2 |
+| `buisson-fleuri` | Bush_Common_Flowers (violet) | 0,7 | 1 368 | 0,95 | 1,3 × 1,4 |
+| `touffe-courte`, `touffe-haute` | Grass_Common_Short / Tall | 0,3 | 155 / 326 | 0,4 / 0,55 | 0,2 / 0,3 |
+| `touffe-folle`, `touffe-folle-haute` | Grass_Wispy_Short / Tall | 0,3 | 494 / 622 | 0,3 / 0,5 | 0,4 / 0,5 |
+| `fleurs-roses`, `fleurs-jaunes` | Flower_3_Group / Flower_4_Group | 0,25 | 755 / 1 690 | 0,5 / 0,6 | 0,4 |
+| `fougere` | Fern_1 | 0,3 | 288 | 0,73 | 2,7 × 2,5 |
+| `champignons` | Mushroom_Common | 0,5 | 880 | 0,22 | 0,3 × 0,4 |
+| `rocher-1`, `rocher-2`, `rocher-3` | Rock_Medium_1 / 2 / 3 | 1 / 0,6 / 0,8 | 342 / 244 / 522 | 2 / 1,1 / 1,6 | 3,2 / 1,8 / 2,7 |
+| `rocher-4` | Rock_Medium_2 | 0,35 | 244 | 0,65 | 1,1 × 0,9 |
+| `caillou-1`, `caillou-2`, `caillou-3` | Pebble_Round_1 / Round_3 / Square_2 | 1 | 136 / 128 / 78 | 0,1 à 0,14 | 0,3 à 0,5 |
+| `dalles-chemin` | RockPath_Square_Small_1 | 1 | 783 | 0,14 | 1 × 1 |
+| `galets-chemin` | RockPath_Round_Small_1 | 1 | 998 | 0,1 | 1,1 × 1,5 |
+
+Pas retenus : les autres variantes d'arbres (CommonTree_1/2 et Pine_2/3 plus lourds, TwistedTree_1/3/4, DeadTree_2 à 5 de 11 à 16 m), Clover, Plant, Petal, Mushroom_Laetiporus (champignon de tronc, 3 216 triangles), les autres pierres de chemin et `Rocks_Desert_Diffuse`.
+
+### Habillage (assemblages d'une case)
+
+`sow(sortie, graine, pièces)` sème 4 ou 5 pièces du pack dans une case de 1 × 1 m (à ±0,38 m du centre, 0,22 m au moins entre deux, échelle ±15 %, rotation libre) avec un PRNG `mulberry32` à graine fixe : déterministe. Une case de bordure = **un seul objet** du catalogue, donc instancié comme les autres ; les touffes de même matériau fusionnent au rendu. Seules les touffes les plus légères (`Grass_Common_Short` 155 et `Tall` 326 triangles) servent : les herbes folles (494 à 622) coûtaient trop sur ~650 cases.
+
+| Fichier | Contenu | Triangles |
+|---|---|---|
+| `bord-herbe-1` | 5 touffes | 946 |
+| `bord-herbe-2` | 4 touffes + galet | 919 |
+| `bord-herbe-3` | 4 touffes + fleur rose | 1 076 |
+| `herbes-hautes` | 4 touffes, surtout hautes (rive du lac) | 1 133 |
+| `massif-fleurs-1`, `massif-fleurs-2` | fleurs roses / jaunes + touffe | 1 480 / 1 724 |
+| `fougeres` | 2 petites fougères + 2 touffes | 886 |
+| `eboulis-1`, `eboulis-2` | petit rocher et cailloux (+ touffe) / galets | 741 / 762 |
+
+### Catalogue et habillage
+
+Dans `TILES` (`src/game/tiles.ts`, bloc « végétation » à la fin de l'onglet Médiéval) : ids `m-<fichier>`, fichiers `nature/<fichier>.glb`. Choix : catégorie `medieval` (pas de nouvel onglet, qui demanderait l'UI) ; préfixe `m-` car `n-` est celui de Kenney et `v-` celui du village Kenney.
+
+| Ids | Empreinte | Plein | Couvert | `pad` |
+|---|---|---|---|---|
+| `m-feuillu-1..3`, `m-pin-1..3`, `m-arbre-tordu-1..2`, `m-arbre-mort` | 1 × 1 (le tronc) | oui | partiel | 1,8 à 4,3 (houppier) |
+| `m-rocher-1`, `m-rocher-3` | 3 × 3 | oui | total | |
+| `m-rocher-2` / `m-rocher-4` | 2 × 2 / 1 × 1 | oui | partiel | |
+| `m-buisson`, `m-buisson-fleuri` | 1 × 1 | non | partiel | |
+| `m-touffe-*`, `m-fleurs-*`, `m-fougere`, `m-champignons`, `m-caillou-1..3`, `m-dalles-chemin`, `m-galets-chemin` | 1 × 1 | non | aucun | |
+| `m-bord-herbe-1..3`, `m-herbes-hautes`, `m-massif-fleurs-1..2`, `m-fougeres`, `m-eboulis-1..2` | 1 × 1 | non | aucun | |
+
+`TileDef.pad` : marge du sprite 2D en cases autour de l'empreinte quand le modèle déborde de plus de `SPRITE_PAD` (1,25) ; vaut le débord mesuré par `npm run sprites` + ~0,1. Testé : 1,25 < `pad` ≤ 5.
+
+**Grand village** (`sampleBigVillage`) : les arbres, buissons, rochers, fleurs et champignons Kenney posés à la main sont remplacés (table `SWAP`, variante tirée de la position ; quatre emplacements donnés à des arbres lourds par `HEAVY`). Restent Kenney : bois, tronc, souche, feu, tente, barque, nénuphars (sans équivalent). Forêt à l'ouest : un arbre plein seulement s'il n'y a aucun objet plein à 1 case autour et ni à 2 cases en ligne (houppiers qui se touchent, jamais de case enfermée), pins à l'ouest, feuillus vers le village ; sous-bois (fougères, buissons, champignons, éboulis) ; trois arbres lourds de plus et quelques petits rochers. Verger : `m-feuillu-3` toutes les 4 cases. Habillage déterministe (même PRNG) sur l'herbe libre : rive du lac 40 %, pied des murs, maisons et clôtures 40 % (`built` : objets pleins hors végétation), bords des chemins 25 % (pas dans les champs), lisière de la forêt 50 %, 3 % ailleurs. Tests (`tiles.test.ts`) : aucune case franchissable isolée, une case atteinte devant chaque maison côté porte.
+
+Comptes (grand village) : 1 165 objets, ~1,94 M triangles d'objets si tout est monté (MJ dézoomé) : habillage 641 objets / 675 k, arbres 103 / 359 k (dont 6 lourds), autre nature 182 / 168 k, médiéval 211 / 732 k, Kenney 28 / 4 k. Par zone (objets / triangles) : forêt 492 / 643 k, nord 111 / 319 k, faubourg 136 / 251 k, clos 62 / 157 k, artisans 49 / 148 k, taverne 77 / 138 k, rive 101 / 131 k, champs 89 / 78 k, place 25 / 50 k, ponton 23 / 23 k.
+
+### Ajouter un modèle nature
+
+1. Ajouter `one(sortie, 'Nom_Quaternius', échelle, { tree: true })` (`tree` : centrer sur le tronc) ou `sow(sortie, graine, [[nom, échelle], …])` dans `R` de `scripts/nature.mjs`. Un matériau inconnu de `MATS` fait échouer le script.
+2. Relancer le script, lire triangles et boîte.
+3. Ligne `m-` dans `TILES` (`pad` si le débord dépasse 1,25), `npm test`, `npm run sprites`.
+
+## Sprites 2D (`npm run sprites`)
+
+Vue 2D des cartes en tuiles (`Map2D`, voir `carte.md` « Cartes en tuiles en 2D ») : une image vue de dessus par entrée de `TILES`, `public/sprites/<id>.webp`. **`public/sprites/` est généré** : ne pas l'éditer, relancer `npm run sprites` (= `node scripts/sprites.mjs`) après tout ajout ou changement de modèle dans `public/kenney/`, `public/medieval/`, `public/nature/` ou `TILES`. Aucune dépendance en plus : vite (du projet) et Chrome du système.
+
+- `scripts/sprites.mjs` vide `public/sprites/`, lance un vite temporaire sur le port **5181** (`configFile: false`, cache `node_modules/.vite-sprites`, distinct du serveur de dev) qui sert `scripts/sprites.html`, puis Chrome headless (`/usr/bin/google-chrome --headless=new`, ou la variable `CHROME`) avec un profil jetable dans le dossier temporaire (jamais le profil de l'utilisateur) et le rendu logiciel swiftshader. La page renvoie chaque image par `POST /__sprite`, le script l'écrit et affiche taille et « débord » (dépassement du modèle hors de son empreinte, en cases : doit rester ≤ `SPRITE_PAD`, ou ≤ `pad` du modèle), puis tout s'arrête sur `POST /__done`. Durée : quelques minutes (rendu logiciel). Code de sortie 1 si un modèle échoue.
+- `scripts/sprites-page.js` (hors bundle de l'app, importe `TILES` et `SPRITE_PX` / `SPRITE_PAD` de `src/ui/tiles2d.ts`) : three, `OrthographicCamera` strictement de dessus (nord en haut, est à droite), `SPRITE_PX` (64) px par case, rendu ×2 puis réduit (bords nets). Sol : 64 × 64 opaque (fond `#2b2721` si le modèle ne couvre pas la case). Objet : (w + 2 × marge) × (d + 2 × marge) cases à rot 0 (marge = `pad` du modèle, sinon 1,25), fond transparent, toits gardés. Lumière fixe : ambiante 0,3, `RoomEnvironment` 0,3 (sans lui le métal PBR rend noir), soleil `#ffe9d0` × 1,7 venant du nord-ouest ; tone mapping ACES. Puis, sur les pixels : murs (`cover: 'total'`, portes, arches) dont le dessus ouvert donne deux traits → trous de ≤ 0,35 case bouchés ligne puis colonne avec la couleur des bords assombrie ; étalonnage terne de la 3D (saturation 0,65 vers le gris chaud `(1,06 ; 1 ; 0,88)`, comme `shadePatch`). WebP qualité 0,86.
+- Déterministe : même ordre, même lumière, rendu logiciel, aucun aléa ; relancer donne les mêmes fichiers.
+- Taille : 202 sprites, ~470 Kio (budget 3 Mo). Deux exécutions vérifiées identiques octet pour octet.

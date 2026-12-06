@@ -33,6 +33,8 @@ Détails réseau → `reseau.md`. Détails moteur → `moteur.md`.
 | `src/data/classes.json` | **Généré** : classes, compétences, spécialisations, table d'XP | `donnees.md` |
 | `scripts/kenney.mjs` | Packs Kenney → modèles 3D normalisés dans `public/kenney/` | `donnees.md` |
 | `public/kenney/` | **Généré** : modèles `.glb` (CC0) des cartes en tuiles, textures, licences | `donnees.md` |
+| `scripts/nature.mjs` | Stylized Nature MegaKit (Quaternius) → arbres, buissons, herbe, rochers dans `public/nature/` | `donnees.md` |
+| `public/nature/` | **Généré** : modèles `.glb` (CC0) de végétation, textures partagées, licence | `donnees.md` |
 | `src/game/tiles.ts` | Catalogue `TILES` des sols et objets 3D des cartes en tuiles | `donnees.md` |
 | `src/game/sampleVillage.ts` | Carte d'exemple en tuiles « Village de l'étage 1 » | `donnees.md` |
 | `src/game/tiles.test.ts` | Tests du catalogue et de la carte d'exemple | `donnees.md` |

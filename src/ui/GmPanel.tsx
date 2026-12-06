@@ -4,7 +4,9 @@ import { uid } from '../game/rules'
 import { sampleVillage } from '../game/sampleVillage'
 import { sampleTavern } from '../game/sampleTavern'
 import { sampleAlley } from '../game/sampleAlley'
+import { sampleBigVillage } from '../game/sampleBigVillage'
 import { TILE, TILES, type TileCat, type TileDef } from '../game/tiles'
+import { mapZones } from '../game/vision'
 import { PROPS, SLOTS, VISION, type GameState, type MapMode, type MapProp, type Player, type PropKind, type Slot, type Vision } from '../game/types'
 import { addAsset, currentSave, dispatch, useSession } from '../net/session'
 import { detectFromImage, gridFromName } from './autoDecor'
@@ -138,10 +140,11 @@ function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool
   const tuiles = mode === 'tuiles'
   const [cat, setCat] = useState<TileCat>('medieval')
   const [size, setSize] = useState({ cols: 24, rows: 18 })
-  const clampSize = (n: number) => Math.min(80, Math.max(4, Math.round(n) || 4))
+  const clampSize = (n: number) => Math.min(100, Math.max(4, Math.round(n) || 4))
   const tileOn = (t: TileDef) => (t.kind === 'sol' ? tool.kind === 'tile' : tool.kind === 'object') && 'id' in tool && tool.id === t.id
   const tileTool = (t: TileDef): Tool => (tileOn(t) ? { kind: 'move' } : t.kind === 'sol' ? { kind: 'tile', id: t.id } : { kind: 'object', id: t.id, rot: 0 })
   const eraseOn = tool.kind === 'tile' && tool.id === null
+  const zones = mapZones(map)
   return (
     <div className="space-y-3">
       <div>
@@ -180,21 +183,22 @@ function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool
         <div className="border border-line p-2 mt-1.5 space-y-1.5">
           <div className="label">Carte en tuiles 3D</div>
           <div className="grid grid-cols-2 gap-1.5">
-            <Field label="Colonnes"><input type="number" min={4} max={80} className="input" value={size.cols} onChange={e => setSize({ ...size, cols: +e.target.value })} /></Field>
-            <Field label="Lignes"><input type="number" min={4} max={80} className="input" value={size.rows} onChange={e => setSize({ ...size, rows: +e.target.value })} /></Field>
+            <Field label="Colonnes"><input type="number" min={4} max={100} className="input" value={size.cols} onChange={e => setSize({ ...size, cols: +e.target.value })} /></Field>
+            <Field label="Lignes"><input type="number" min={4} max={100} className="input" value={size.rows} onChange={e => setSize({ ...size, rows: +e.target.value })} /></Field>
           </div>
           <Btn className="w-full" onClick={() => dispatch({ type: 'addMap', name: `Carte ${state.maps.length + 1}`, imageId: null, cols: clampSize(size.cols), rows: clampSize(size.rows), mode: 'tuiles', tiles: [] })}>Nouvelle carte en tuiles</Btn>
           <Btn className="w-full" onClick={() => dispatch({ type: 'addMap', ...sampleVillage(), imageId: null, mode: 'tuiles' })}>Village de l'étage 1 (exemple)</Btn>
           <Btn className="w-full" onClick={() => dispatch({ type: 'addMap', ...sampleTavern(), imageId: null, mode: 'tuiles' })}>Taverne (exemple)</Btn>
           <Btn className="w-full" onClick={() => dispatch({ type: 'addMap', ...sampleAlley(), imageId: null, mode: 'tuiles' })}>Allée du village (exemple)</Btn>
+          <Btn className="w-full" onClick={() => dispatch({ type: 'addMap', ...sampleBigVillage(), imageId: null, mode: 'tuiles' })}>Village de l'étage 1 (grand)</Btn>
         </div>
         {error && <p role="alert" className="text-hp text-sm mt-1">{error}</p>}
       </div>
 
       <div className="grid grid-cols-2 gap-1.5" key={map.id}>
         <Field label="Nom" className="col-span-2"><input className="input" defaultValue={map.name} maxLength={40} onBlur={e => dispatch({ type: 'updateMap', id: map.id, patch: { name: e.target.value } })} /></Field>
-        <Field label="Grille : colonnes"><input type="number" min={4} max={80} className="input" defaultValue={map.cols} onBlur={e => +e.target.value !== map.cols && dispatch({ type: 'updateMap', id: map.id, patch: { cols: +e.target.value } })} /></Field>
-        <Field label="Grille : lignes"><input type="number" min={4} max={80} className="input" defaultValue={map.rows} onBlur={e => +e.target.value !== map.rows && dispatch({ type: 'updateMap', id: map.id, patch: { rows: +e.target.value } })} /></Field>
+        <Field label="Grille : colonnes"><input type="number" min={4} max={100} className="input" defaultValue={map.cols} onBlur={e => +e.target.value !== map.cols && dispatch({ type: 'updateMap', id: map.id, patch: { cols: +e.target.value } })} /></Field>
+        <Field label="Grille : lignes"><input type="number" min={4} max={100} className="input" defaultValue={map.rows} onBlur={e => +e.target.value !== map.rows && dispatch({ type: 'updateMap', id: map.id, patch: { rows: +e.target.value } })} /></Field>
         <p className="col-span-2 text-xs text-dim">{tuiles ? 'Agrandir garde les sols et objets en place ; réduire retire ce qui dépasse.' : "Ajustez colonnes/lignes pour caler la grille sur l'image."} Cela réinitialise le brouillard.</p>
       </div>
 
@@ -268,6 +272,27 @@ function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool
       </div>
 
       <div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="accent-accent" checked={!!map.explore} onChange={e => dispatch({ type: 'updateMap', id: map.id, patch: { explore: e.target.checked } })} />Exploration par zones</label>
+        <p className="text-xs text-dim mt-1">Les joueurs ne voient et n'atteignent une zone qu'en s'en approchant. Sans zones définies : blocs de 16×16.</p>
+        {zones.length > 0 && <>
+          <div className="label mt-1.5 mb-1">Zones · {zones.filter(z => map.unlocked?.[z.id] === true).length}/{zones.length} découvertes</div>
+          <div className="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
+            {zones.map(z => {
+              const st = map.unlocked?.[z.id] ?? null
+              return (
+                <div key={z.id}>
+                  <div className="text-sm break-words" title={z.name}>{z.name}</div>
+                  <div className="grid grid-cols-3 gap-0.5 mt-0.5">
+                    {ZONE_STATES.map(([v, l]) => <Btn key={l} className="px-1! py-0.5! text-[11px]!" on={st === v} onClick={() => dispatch({ type: 'setZone', id: z.id, open: v })}>{l}</Btn>)}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </>}
+      </div>
+
+      <div>
         <div className="label mb-1">Brouillard de guerre</div>
         <Btn className="w-full" on={map.fog} onClick={() => dispatch({ type: 'updateMap', id: map.id, patch: { fog: !map.fog } })}>{map.fog ? 'Brouillard actif' : 'Brouillard désactivé'}</Btn>
         {map.fog && (
@@ -285,6 +310,8 @@ function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool
     </div>
   )
 }
+
+const ZONE_STATES: [boolean | null, string][] = [[true, 'Ouverte'], [false, 'Fermée'], [null, 'À découvrir']]
 
 function Tresors({ players }: { players: Player[] }) {
   const withSheet = players.filter(p => p.character)

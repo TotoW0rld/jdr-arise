@@ -6,7 +6,7 @@ import { initialState, reduce, viewFor, type Action } from '../game/reducer'
 import { uid } from '../game/rules'
 import type { GameState, Role } from '../game/types'
 import { GLB_PREFIX, isAssetId, isImage, isModel, MAX_MODEL_BYTES } from './assets'
-import { saveGame, type Save } from './storage'
+import { saveGame, savedHost, type Save } from './storage'
 
 export { MAX_MODEL_BYTES }
 
@@ -63,7 +63,10 @@ function apply(action: Action, actorId: string) {
 
 export function hostGame(name: string, role: Role, save?: Save) {
   leaveGame()
-  const me = playerIdOf(name)
+  // reprise : l'hôte redevient le joueur hôte de la sauvegarde, pas celui du pseudo tapé (souvent celui d'un joueur, partagé entre onglets)
+  const resumed = save && savedHost(save)
+  if (resumed) name = resumed.name
+  const me = resumed ? resumed.id : playerIdOf(name)
   const code = save?.state.code ?? newCode()
   const state = save ? structuredClone(save.state) : initialState(code, me)
   state.hostId = me

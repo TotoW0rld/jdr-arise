@@ -9,8 +9,9 @@ Recenser ici chaque `// shortcut:` du code (chercher `grep -rn "shortcut:" src`)
 | `src/ui/Dice3D.tsx` `RollView` | Un nombre de faces sans modèle (hors d4–d20 et d100) n'affiche aucun dé, seul le journal donne le résultat | Si ces dés servent en jeu (ajouter une pastille) |
 | `src/game/vision.ts` `isVisible` | Pas de murs ni de ligne de vue, seule la distance compte | Si les cartes ont des couloirs/murs importants |
 | `src/game/types.ts` `PROPS` | Couvert visuel seulement, n'affecte ni la vision ni le combat | Si les règles de couvert sont jouées |
-| `src/game/reducer.ts` `viewFor` | Les monstres cachés restent dans l'état envoyé aux joueurs (masqués au rendu) | Si la triche devient un sujet |
+| `src/game/reducer.ts` `viewFor` | Les monstres, décor et objets cachés (brouillard, obscurité, zones d'exploration verrouillées) restent dans l'état envoyé aux joueurs (masqués au rendu) | Si la triche devient un sujet |
 | `src/net/session.ts` (hello) | Identité = pseudo, sans mot de passe : quiconque tape le pseudo d'un joueur connecté prend sa place (reconnexion) | Si la partie sort du cercle d'amis |
+| `src/net/storage.ts` (`savedHost`) | À la reprise, un hôte qui jouait en « Joueur » avec un MJ distant reprend l'identité de ce MJ (on privilégie le MJ pour réparer les sauvegardes où l'hôte avait pris la fiche d'un joueur) | Si des hôtes jouent sans être MJ : enregistrer l'hôte à part |
 | `src/net/session.ts` (hello) | Toutes les images de carte et figurines sont envoyées à la connexion | Si les parties ont beaucoup de cartes |
 | `src/net/session.ts` (réception `asset`) | Pas de quota de figurines : un joueur peut envoyer autant de `.glb` de 5 Mo qu'il veut (mémoire de l'hôte, sauvegarde si référencées) | Si un joueur en abuse |
 | `src/ui/autoDecor.ts` `detectDecor` | Détection du décor approximative, par couleurs seulement (pas de formes) : planches rouges prises pour des buissons, gravier pour des rochers, etc. Le MJ corrige au pinceau | Si les cartes importées sont très variées (seuils par carte, ou vraie reconnaissance de formes) |
@@ -19,10 +20,16 @@ Recenser ici chaque `// shortcut:` du code (chercher `grep -rn "shortcut:" src`)
 | `scripts/kenney.mjs` (`build`) | Animations des modèles ignorées : les portes du donjon restent figées fermées | Si une porte doit s'ouvrir en jeu |
 | `scripts/kenney.mjs` (rives) | Pas de coin intérieur de rive (`ground_riverCornerSmall`) : un lac concave garde un angle droit | Si l'éditeur de cartes en tuiles en a besoin |
 | `src/game/reducer.ts` `blockedCells` | Couloirs et salle du donjon franchissables en entier : les murs internes au modèle ne bloquent pas les pions | Si les donjons en tuiles servent en jeu (découper l'empreinte en cases sol/mur selon la rotation) |
-| `src/ui/Map3D.tsx` `OrbitControls` (vue de dessus) | Zoom fixe ×1,17 par événement molette (three-stdlib ignore `deltaY`) : au pavé tactile, beaucoup de petits événements, zoom plus rapide qu'en Map2D | Si quelqu'un s'en plaint : zoom maison proportionnel à `deltaY` |
 | `src/ui/Map3D.tsx` `Lamp` | Hauteur et décalage branchés (`TileDef.lightY`, `lightOff`) ; reste : avec ombre, une géométrie à plus de 0,4 du point lumineux (hotte de cheminée) peut boucher la lumière | Si un objet éclaire mal : ajuster `lightY`/`lightOff` de l'objet |
-| `src/ui/Map3D.tsx` (lumières) | Au plus 10 lumières 3D (les plus proches des pions) et 2 ombres de lumière : une carte très éclairée perd les halos lointains (la visibilité, elle, ne change pas) | Si une grande taverne en a besoin ou si le GPU suit |
-| `src/ui/Tiles3D.tsx` `Tiles3D` | Objets en tuiles non instanciés (un clone par objet, pour l'estomper seul) ; le sol est regroupé et ses matrices recalculées à chaque changement de `map.tiles` | Si une carte dépasse quelques centaines d'objets ou si peindre le sol rame |
+| `src/ui/Map3D.tsx` (lumières) | Pool fixe de 8 lumières 3D (les plus proches des pions) et 2 ombres de lumière : une carte très éclairée perd les halos lointains (la visibilité, elle, ne change pas) | Si une grande taverne en a besoin ou si le GPU suit |
+| `src/ui/Tiles3D.tsx` `Instances` | Objets instanciés : un `InstancedMesh` par partie de modèle couvre tous les objets montés de ce modèle (sphère englobante large : pas d'élimination hors champ par objet, pas de tri avant-arrière, plus de surdessin) ; le sol est regroupé et ses matrices recalculées à chaque changement de `map.tiles` | Si le GPU sature en sommets ou en surdessin : un groupe par bloc ; si peindre le sol rame |
+| `src/ui/Tiles3D.tsx` `Tiles3D` (blocs) | Vue rasante (un coin de l'écran au-dessus de l'horizon) : aucun tri, tous les blocs d'objets sont montés | Si une grande carte rame caméra basse : borner le rayon (brume au loin) |
+| `src/ui/Map3D.tsx` `shadowSlots` | Grande carte (`BIG_MAP`) : aucune ombre de lampe (mesuré avant instanciation : 2 cubes d'ombre = 37 → 51 i/s joueur, 15 → 29 MJ de nuit sur le grand village ; les ombres sont maintenant à la demande, mais chaque pas de l'ombre glissante du soleil recalculerait aussi les cubes) | Si les lampes ont leur propre déclencheur d'ombre (ou si la mesure le permet) |
+| `src/ui/Map3D.tsx` `SunFollow` | Grande carte : ombre du soleil seulement sur 40 × 40 cases autour de la cible des contrôles (MJ dézoomé, horizon : pas d'ombre au-delà) | Si ça se voit : ombres en cascades |
+| `src/ui/Map3D.tsx` `fromZone` | Fondu de zone : une seule zone quittée gardée montée ; aller-retour A → B → A pendant les 0,5 s du fondu : les objets de B disparaissent d'un coup (le masque, lui, fond) | Si ça se voit : garder la liste des zones en cours d'effacement |
+| `src/ui/Map2D.tsx` (masque) | Pas de fondu au déblocage d'une zone en 2D (cartes image et en tuiles ; la 3D en a un) : la zone apparaît d'un coup | Si le saut gêne en jeu |
+| `src/ui/tiles2d.ts` `mapBlocks` | Côté joueur, seuls les objets ancrés en zone verrouillée sont retirés du fond 2D : un objet sous le brouillard du MJ déborde encore (marge de sprite `SPRITE_PAD` 1,25 case, jusqu'à ~4 cases pour les houppiers d'arbres via `TileDef.pad` ≤ 4,3, plus l'ombre) sur les cases révélées voisines | Si le MJ cache des bâtiments au brouillard : filtrer aussi `revealed` |
+| `scripts/sprites-page.js` `closeGaps` | Murs vus de dessus : les trous de ≤ 0,35 case entre pixels opaques sont bouchés (un vrai interstice étroit le serait aussi) | Si un sprite de mur ou de porte en est abîmé : capot géométrique sur le modèle |
 
 ## Autres limites
 
@@ -32,14 +39,17 @@ Recenser ici chaque `// shortcut:` du code (chercher `grep -rn "shortcut:" src`)
 - L'onglet de l'hôte doit rester ouvert pendant la partie.
 - Carte 3D plate (pas de relief).
 - Décor 3D : la transparence « cache un pion » teste seulement la distance de trois points de l'axe vertical de l'élément au segment caméra → pion (un mur long peut cacher un pion sans s'estomper).
-- Vue 2D des cartes en tuiles : au début d'un glisser de pion, la caméra peut glisser d'un ou deux pixels (`OrbitControls` reçoit l'appui avant d'être désactivé ; amortissement).
+- 3D joueur, carte à zones : il ne voit que la zone de son pion ; passage dans une autre zone en fondu de 0,5 s (modèles préchargés), les pions des autres joueurs basculent d'un coup. La 2D, elle, montre toutes les zones débloquées.
+- 3D : la `pointLight` du tour actif est toujours montée (intensité 0 hors tour actif visible) pour garder un nombre de lumières constant : une lumière de plus par fragment, même en plein jour hors combat.
+- 2D, cartes en tuiles : un objet ancré dans une zone verrouillée n'est pas dessiné, même s'il déborde sur une zone débloquée (la 3D le montre si une case de son empreinte est visible).
 - Décor à `size` > 1 (grand arbre 3×3 de la détection) : un élément = une case d'ancrage. Un joueur le voit si la case d'ancrage est visible (`shownProps`) et le pinceau ne gomme que cette case.
 - Mode scène 3D : toile de fond plane (pas incurvée), sans brouillard propre ; le brouillard ne couvre que le sol.
 - Figurines `.glb` compressées Draco : le décodeur vient du CDN de Google (hors ligne → cylindre de repli).
 - Bundle JS ~1,4 Mo (three.js) : la 3D pourrait être chargée à la demande.
 - Catalogue des tuiles (`src/game/tiles.ts`) : pas de torche murale dans les packs Kenney retenus (lanterne et feu de camp à la place). Piocher dans un autre pack Kenney CC0 si besoin.
 - Modèles Kenney : orientation (avant vers +z, sens des couloirs et escaliers) établie par analyse des sommets, pas vérifiée dans un rendu.
-- Cartes en tuiles de nuit : l'herbe Kenney, très claire, sature sous une lanterne (halo jaune-vert uniforme) ; les sols texturés plus sombres du pack médiéval rendent mieux.
+- Nature Kit Kenney à côté du médiéval : couleurs réétalonnées en teintes ternes (`NATURE_COLORS`, `docs/donnees.md`), mais les formes restent low-poly à couleurs unies (arbres, buissons, eau sans texture ni reflet). Remplacer par un vrai pack d'arbres et de végétation texturés quand il y en aura un ; l'eau n'a pas d'équivalent médiéval texturé.
+- Étalonnage du Nature Kit calculé sur le rendu des sprites 2D (lumière de `sprites-page.js`), pas mesuré dans la 3D (`Map3D`, lumière proche) : à revoir à l'œil en 3D si une teinte détonne.
 - Ombre d'un objet partiellement visible : projetée en entier, y compris par ses parties hors vision du joueur.
 - Sols médiévaux (`scripts/medieval.mjs`) : texture ambientCG répétée à chaque case (UV 0..1), motif visible sur une grande place ; passer à des UV monde dans `Tiles3D` si ça gêne.
 - Coffre médiéval (`m-coffre`) : squelette retiré, figé fermé.
@@ -48,6 +58,20 @@ Recenser ici chaque `// shortcut:` du code (chercher `grep -rn "shortcut:" src`)
 - Cheminée médiévale (`m-cheminee`, 3 × 2) : foyer en saillie d'une case, toute l'empreinte est pleine (on ne s'assoit pas devant le foyer dans la case du milieu).
 - Maisons médiévales : intérieur vide (plancher seul), pas d'étage praticable ; débord de toit de ~0,76 m hors empreinte.
 - `public/medieval/` : `sharp` nécessaire pour relancer le script, à installer hors du dépôt (pas une dépendance du projet).
+- Nature Quaternius (`scripts/nature.mjs`) : arbres tordus (9 000 à 10 000 triangles) et arbre mort (6 000) au-dessus du budget de 3 000 par arbre, sans niveau de détail ; les réserver à quelques exemplaires, ou les décimer si les i/s baissent en forêt. Mêmes remarques que le médiéval pour `sharp`.
+- Nature Quaternius : feuillages en alpha découpé (MASK) avec mipmaps : les houppiers s'éclaircissent au loin. Passer à l'alpha-to-coverage ou à une mip d'alpha corrigée si ça se voit.
+- Grand village (`sampleBigVillage`) : ~1,94 M triangles d'objets si tout est monté (MJ dézoomé), dont 675 k d'habillage (641 cases de touffes, fleurs, éboulis) et 359 k d'arbres. Pas mesuré en i/s dans le navigateur. Si le MJ passe sous 60 i/s : ne pas monter l'habillage (`m-bord-herbe-*`, `m-herbes-hautes`, `m-massif-fleurs-*`, `m-fougeres`, `m-eboulis-*`) au-delà d'une distance de caméra, puis imposteurs pour les arbres lointains (voir la section suivante).
+
+## Pour une vue à la première personne plus tard : ce qu'il faudrait
+
+Les modèles nature sont déjà en 3D complète, à taille réelle (1 case = 1 m), feuilles et herbe double face. Il manque :
+- **LOD et imposteurs** pour les arbres lointains (un plan orienté vers la caméra au-delà de ~40 m, modèle décimé entre 15 et 40 m) ; les arbres tordus et l'arbre mort en priorité.
+- **Ciel** (dôme ou `Sky` de three) et soleil cohérent avec l'heure ; aujourd'hui un fond uni vu de dessus.
+- **Brouillard de distance** (`scene.fog`) pour fondre le bout de la carte et cacher l'apparition des blocs.
+- **Collisions** à hauteur d'yeux : aujourd'hui seules les cases (`blockedCells`) bloquent, un houppier ou un toit qui déborde est traversé.
+- **Intérieurs des maisons** : les maisons médiévales sont des coques pleines (sauf la taverne en murs posés).
+- **Sol au-delà de la carte** : rien après la 80ᵉ case ; prolonger l'herbe et des arbres de décor non jouables.
+- **Chargement par distance** plutôt que par zone ou par bloc vu de dessus : monter les blocs autour du joueur, dans le cône de vue.
 
 ## Pas encore fait
 

@@ -9,7 +9,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
-    "extract": "node scripts/extract-classes.mjs"
+    "extract": "node scripts/extract-classes.mjs",
+    "sprites": "node scripts/sprites.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",
