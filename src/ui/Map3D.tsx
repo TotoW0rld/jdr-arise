@@ -1,14 +1,14 @@
 import { OrbitControls, useGLTF } from '@react-three/drei'
 import { Canvas, useThree } from '@react-three/fiber'
-import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
-import { activeMap, activeTokenId } from '../game/reducer'
+import { activeMap, activeTokenId, blockedCells } from '../game/reducer'
 import { TILE } from '../game/tiles'
 import { VISION, type MapObject } from '../game/types'
 import { isVisible, lightSources } from '../game/vision'
 import { dispatch } from '../net/session'
-import { Guard, Props3D } from './Decor3D'
+import { Guard, Props3D, SHADE, shadePatch } from './Decor3D'
 import { SHADE_K, TURN_COLOR, brushAction, brushCells, isBrush, objectFits, shadeCanvas, shownObjects, shownProps, tokenLook, type MapProps } from './map'
 import { Tiles3D, footprint } from './Tiles3D'
 
@@ -123,9 +123,20 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell, ortho
     if (!cv) return null
     const t = new THREE.CanvasTexture(cv)
     t.colorSpace = THREE.SRGBColorSpace // + toneMapped={false} : même teinte que le fond, comme en 2D
+    // masque peu défini (SHADE_K par case), toujours agrandi : sans mipmap, un mur vu de face ne l'échantillonne pas flou
+    t.generateMipmaps = false
+    t.minFilter = THREE.LinearFilter
     return t
   }, [map, state.tokens, isMj])
   useEffect(() => () => fog?.dispose(), [fog])
+  // joueur : le masque passe dans les matériaux (shadePatch), objets hauts compris ; le MJ garde le plan semi-transparent
+  const shadeIn = !!fog && !isMj
+  useLayoutEffect(() => {
+    SHADE.shadeMap.value = fog
+    SHADE.shadeOn.value = shadeIn ? 1 : 0
+    const m = 1 / SHADE_K // marge du masque, en cases
+    SHADE.shadeBox.value.set(-map.cols / 2 - m, -map.rows / 2 - m, map.cols + 2 * m, map.rows + 2 * m)
+  }, [fog, shadeIn, map.cols, map.rows])
 
   const span = Math.max(map.cols, map.rows)
   const movable = tokens.find(t => t.id === selected && (isMj || t.playerId === me.id))
@@ -142,6 +153,8 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell, ortho
     return { x: c.x - Math.floor((w - 1) / 2), y: c.y - Math.floor((d - 1) / 2), id: tool.id, rot: tool.rot }
   }
   const ghost = isMj && hover ? toPlace(hover) : null
+  // case visée par le glisser refusée par le moteur (joueur seulement) : anneau rouge sous le pion
+  const blockedDrop = !!drag && !isMj && blockedCells(map).has(drag.y * map.cols + drag.x)
   const brush = (c: { x: number; y: number } | null, big: boolean, seen: Set<number>) => {
     const a = c && brushAction(tool, brushCells(map, c.x, c.y, big, seen))
     if (a) dispatch(a)
@@ -167,8 +180,9 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell, ortho
         <directionalLight position={[span, span * 2, span]} intensity={ambient * (tuiles ? 1.6 : 1.4)} castShadow shadow-mapSize={[1024, 1024]} shadow-bias={-0.0005}
           shadow-camera-left={-span} shadow-camera-right={span} shadow-camera-top={span} shadow-camera-bottom={-span} shadow-camera-far={span * 5} />
         {ortho
-          // vue de dessus : pas de rotation, glisser le fond = déplacer, molette = zoom vers le pointeur
-          ? <OrbitControls makeDefault enabled={!drag && !paint} enableRotate={false} screenSpacePanning zoomToCursor minZoom={4} maxZoom={200}
+          // vue de dessus : pas de rotation, glisser le fond = déplacer, molette = zoom vers le pointeur (zoomSpeed 3 : ×1,17 par événement molette ≈ un cran de Map2D)
+          // shortcut: OrbitControls de three-stdlib ignore deltaY (pavé tactile = beaucoup de petits événements, zoom plus rapide qu'en Map2D), zoom maison si quelqu'un s'en plaint
+          ? <OrbitControls makeDefault enabled={!drag && !paint} enableRotate={false} screenSpacePanning zoomToCursor zoomSpeed={3} minZoom={4} maxZoom={200}
               mouseButtons={{ LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }} touches={{ ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN }} />
           : scene
           // scène : caméra tenue face au décor (azimut, inclinaison et distance bornés, pas de panoramique)
@@ -203,7 +217,7 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell, ortho
               else if (movable) dispatch({ type: 'moveToken', tokenId: movable.id, x: c.x, y: c.y })
             }}>
             <planeGeometry args={[map.cols, map.rows]} />
-            <meshStandardMaterial map={scene ? null : texture} color={texture && !scene ? '#ffffff' : scene ? '#1a1f29' : '#263043'} roughness={1} />
+            <meshStandardMaterial map={scene ? null : texture} color={texture && !scene ? '#ffffff' : scene ? '#1a1f29' : '#263043'} roughness={1} onBeforeCompile={shadePatch} />
           </mesh>
           {/* shortcut: toile de scène non couverte par le masque d'obscurité (seul l'éclairage l'assombrit), à masquer si le mode scène sert dans le noir */}
           {scene && texture && (
@@ -218,10 +232,10 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell, ortho
           )}
           {/* grille au-dessus des tuiles (plancher : 0,06), discrète en 3D */}
           <lineSegments geometry={grid} position-y={tuiles ? 0.07 : 0.01} raycast={() => null}>
-            <lineBasicMaterial color="#ffffff" transparent opacity={scene ? 0.04 : tuiles ? (ortho ? 0.14 : 0.06) : 0.1} />
+            <lineBasicMaterial color="#ffffff" transparent opacity={scene ? 0.04 : tuiles ? (ortho ? 0.14 : 0.06) : 0.1} onBeforeCompile={shadePatch} />
           </lineSegments>
           <Props3D props={shownProps(map, tokens, isMj)} pawns={shown.map(t => (drag?.id === t.id ? drag : t))} />
-          {fog && (
+          {fog && !shadeIn && (
             <mesh rotation-x={-Math.PI / 2} position={[map.cols / 2, tuiles ? 0.08 : 0.03, map.rows / 2]} raycast={() => null}>
               {/* plan agrandi de la marge du masque (1 échantillon = 1/SHADE_K case de chaque côté, opaque) : le bord de la carte ne fuit pas */}
               <planeGeometry args={[map.cols + 2 / SHADE_K, map.rows + 2 / SHADE_K]} />
@@ -294,6 +308,12 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell, ortho
                     </mesh>
                     <pointLight position-y={1.6} color={TURN_COLOR} intensity={6} distance={3.5} />
                   </>
+                )}
+                {drag?.id === t.id && blockedDrop && (
+                  <mesh rotation-x={-Math.PI / 2} position-y={0.12}>
+                    <ringGeometry args={[0.3, 0.62, 40]} />
+                    <meshBasicMaterial color="#ff3b3b" transparent opacity={0.8} />
+                  </mesh>
                 )}
                 {t.id === selected && (
                   <mesh rotation-x={-Math.PI / 2} position-y={0.11}>

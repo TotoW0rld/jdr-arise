@@ -65,15 +65,51 @@ const MODELS: Record<PropKind, { h: number; pieces: Piece[] }> = {
   ] },
 }
 
+/**
+ * Masque d'obscurité du joueur dans les matériaux (sol, décor, objets en tuiles) : chaque fragment prend la couleur
+ * du masque `shadeCanvas` à sa position monde (x, z), comme le plan posé au sol, mais sur toute la hauteur (toits compris).
+ * Uniforms partagés par tous les matériaux patchés, réglés par Map3D : `shadeBox` = coin monde (x, z) et taille du masque.
+ */
+export const SHADE = { shadeMap: { value: null as THREE.Texture | null }, shadeBox: { value: new THREE.Vector4() }, shadeOn: { value: 0 } }
+export function shadePatch(s: { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }) {
+  Object.assign(s.uniforms, SHADE)
+  s.vertexShader = 'varying vec2 vShadeXZ;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    vec4 shadeP = vec4(transformed, 1.0);
+    #ifdef USE_INSTANCING
+      shadeP = instanceMatrix * shadeP;
+    #endif
+    vShadeXZ = (modelMatrix * shadeP).xz;`)
+  // après la conversion de couleur : même mélange que le plan transparent du masque
+  s.fragmentShader = 'uniform sampler2D shadeMap;\nuniform vec4 shadeBox;\nuniform float shadeOn;\nvarying vec2 vShadeXZ;\n'
+    + s.fragmentShader.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>
+    if (shadeOn > 0.5) {
+      vec2 shadeUv = (vShadeXZ - shadeBox.xy) / shadeBox.zw;
+      vec4 shadeC = texture2D(shadeMap, vec2(shadeUv.x, 1.0 - shadeUv.y));
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(shadeC.rgb, 1.0)).rgb, shadeC.a);
+    }`)
+}
+// clone patché de chaque matériau (le cache useGLTF et le fantôme gardent les originaux)
+const shadedMats = new Map<THREE.Material, THREE.Material>()
+export const shaded = (m: THREE.Material) => {
+  let s = shadedMats.get(m)
+  if (!s) { s = m.clone(); s.onBeforeCompile = shadePatch; shadedMats.set(m, s) }
+  return s
+}
+
 // Variante semi-transparente de chaque matériau, pour un élément qui cache un pion.
 const faded = new Map<THREE.Material, THREE.Material>()
 const fadedOf = (m: THREE.Material) => {
   let f = faded.get(m)
-  if (!f) { f = m.clone(); Object.assign(f, { transparent: true, opacity: 0.28, depthWrite: false }); faded.set(m, f) }
+  if (!f) {
+    f = m.clone()
+    Object.assign(f, { transparent: true, opacity: 0.28, depthWrite: false, onBeforeCompile: m.onBeforeCompile }) // clone() ne copie pas le patch
+    faded.set(m, f)
+  }
   return f
 }
 type Mat = THREE.Material | THREE.Material[]
 const fadeAll = (m: Mat) => (Array.isArray(m) ? m.map(fadedOf) : fadedOf(m))
+export const shadeAll = (m: Mat) => (Array.isArray(m) ? m.map(shaded) : shaded(m))
 export const noRay = () => null
 const cam = new THREE.Vector3(), center = new THREE.Vector3(), q = new THREE.Vector3(), d = new THREE.Vector3()
 
@@ -132,7 +168,7 @@ export function Props3D({ props, pawns }: { props: MapProp[]; pawns: { x: number
           // size : modèle à l'échelle d'un bloc, centré sur la case d'ancrage (ex. arbre 3×3 ancré sur la case centrale)
           <group key={`${p.x},${p.y}`} position={[p.x + 0.5, 0, p.y + 0.5]} rotation-y={turn} scale={p.size ?? 1} userData={{ h: model.h * (p.size ?? 1), r: p.size ?? 1 }}>
             {model.pieces.map((k, i) => (
-              <mesh key={i} geometry={k.g} material={k.m} userData={{ base: k.m }} position={k.p} scale={k.s ?? 1} rotation-y={k.r ?? 0}
+              <mesh key={i} geometry={k.g} material={shaded(k.m)} userData={{ base: shaded(k.m) }} position={k.p} scale={k.s ?? 1} rotation-y={k.r ?? 0}
                 castShadow={model.h > 0} receiveShadow raycast={noRay} />
             ))}
           </group>

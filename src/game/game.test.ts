@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { cleanObjects, fitSize, initialState, objectCells, reduce, viewFor, type Action } from './reducer'
+import { blockedCells, cleanObjects, fitSize, initialState, objectCells, reduce, viewFor, type Action } from './reducer'
 import { gainXp, importCharacter, maxHp, maxMp, newCharacter, rollDice, unlockedSkills } from './rules'
 import { TILE } from './tiles'
 import { CLASSES, type GameState } from './types'
@@ -274,7 +274,9 @@ test('figurines : setModel joueur sur lui-même, MJ sur un monstre ; addMonster.
 // Catalogue de test injecté dans TILE : les tests ne dépendent pas des vrais modèles (TILES rempli à part).
 Object.assign(TILE, {
   't-sol': { id: 't-sol', file: '', cat: 'village', label: 'Sol', kind: 'sol', w: 1, d: 1, height: 0, cover: 'aucun', rot: false },
-  't-maison': { id: 't-maison', file: '', cat: 'village', label: 'Maison 3×2', kind: 'objet', w: 3, d: 2, height: 2, cover: 'total', rot: true },
+  't-maison': { id: 't-maison', file: '', cat: 'village', label: 'Maison 3×2', kind: 'objet', w: 3, d: 2, height: 2, cover: 'total', rot: true, solid: true },
+  't-eau': { id: 't-eau', file: '', cat: 'nature', label: 'Eau', kind: 'sol', w: 1, d: 1, height: 0, cover: 'aucun', rot: false, water: true },
+  't-pont': { id: 't-pont', file: '', cat: 'nature', label: 'Pont', kind: 'objet', w: 1, d: 1, height: 0, cover: 'aucun', rot: true, bridge: true },
   't-caisse': { id: 't-caisse', file: '', cat: 'village', label: 'Caisse', kind: 'objet', w: 1, d: 1, height: 1, cover: 'partiel', rot: true },
 })
 
@@ -337,6 +339,31 @@ test('tuiles : addMap nettoie sols et objets, sans image ; updateMap qui rétré
   expect(s.maps[1].tiles![4]).toBe('')
   expect(s.maps[1].tiles![24]).toBe('')
   expect(cleanObjects(Array(2100).fill(0).map((_, i) => ({ x: i % 80, y: Math.floor(i / 80), id: 't-caisse', rot: 0 })), 80, 80)).toHaveLength(2000)
+})
+
+test('tuiles : cases bloquées (objet solid, eau sans pont) refusées au joueur, pas au MJ ; freeCell les saute', () => {
+  let s = run(setup(), 'host', { type: 'join', playerId: 'p2', name: 'Bo', role: 'joueur' })
+  s = run(s, 'p2', { type: 'setCharacter', character: newCharacter('guerrier', 'Bo') })
+  // 6 × 4 : eau en (0,0) et (1,0), pont sur (1,0), maison sur x 2–4, y 1–2 (couvre le centre (3,2) où freeCell commence)
+  s = run(s, 'host', { type: 'addMap', name: 'Gué', imageId: null, cols: 6, rows: 4, mode: 'tuiles', tiles: ['t-eau', 't-eau'],
+    objects: [{ x: 1, y: 0, id: 't-pont', rot: 0 }, { x: 2, y: 1, id: 't-maison', rot: 0 }] })
+  const m = s.maps[1]
+  expect([...blockedCells(m)].sort((a, b) => a - b)).toEqual([0, 8, 9, 10, 14, 15, 16])
+  expect(blockedCells({ ...m, mode: 'grille' }).size).toBe(0) // carte non-tuiles : rien de bloqué
+  s = run(s, 'host', { type: 'setActiveMap', id: m.id })
+  const tok = (st: GameState, id: string) => st.tokens.find(t => t.playerId === id)!
+  expect([tok(s, 'p1').x, tok(s, 'p1').y, tok(s, 'p2').x, tok(s, 'p2').y]).toEqual([5, 2, 0, 3]) // 15 et 16 sautées
+  for (const [x, y] of [[3, 1], [0, 0]]) { // maison, eau
+    const r = run(s, 'p2', { type: 'moveToken', tokenId: tok(s, 'p2').id, x, y })
+    expect([tok(r, 'p2').x, tok(r, 'p2').y]).toEqual([0, 3])
+    expect(r.log.at(-1)).toMatchObject({ text: 'Case infranchissable', to: 'p2' })
+  }
+  const bridge = run(s, 'p2', { type: 'moveToken', tokenId: tok(s, 'p2').id, x: 1, y: 0 })
+  expect([tok(bridge, 'p2').x, tok(bridge, 'p2').y]).toEqual([1, 0])
+  for (const [x, y] of [[3, 1], [0, 0]]) { // le MJ force
+    const r = run(s, 'host', { type: 'moveToken', tokenId: tok(s, 'p2').id, x, y })
+    expect([tok(r, 'p2').x, tok(r, 'p2').y]).toEqual([x, y])
+  }
 })
 
 test('lightSources : lanternes et feux posés en objets éclairent (TileDef.light)', () => {

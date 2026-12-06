@@ -1,8 +1,8 @@
 // Construit public/kenney/ depuis les packs Kenney (CC0) téléchargés sur kenney.nl et dézippés dans <dossier>.
-// Usage : node scripts/kenney.mjs <dossier contenant fantasy-town-kit/, nature-kit/, castle-kit/, modular-dungeon-kit/>
+// Usage : node scripts/kenney.mjs <dossier contenant fantasy-town-kit/, nature-kit/, castle-kit/, modular-dungeon-kit/, mini-dungeon/, survival-kit/>
 // Chaque modèle retenu est réécrit en .glb normalisé (voir docs/donnees.md, « Modèles 3D Kenney ») :
 // 1 case = 1 unité, origine au centre de l'empreinte, posé sur y = 0, murs/clôtures centrés dans leur case le long de x,
-// métal à 0 (sinon les matériaux unis du nature-kit sortent noirs sans carte d'environnement).
+// métal à 0 (sinon les matériaux unis du nature-kit sortent noirs sans carte d'environnement), couleurs du nature-kit converties de sRGB en linéaire.
 // Les maisons et la tour sont assemblées ici à partir des pièces modulaires du pack.
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 const SRC = process.argv[2]
 assert(SRC && existsSync(SRC), 'usage : node scripts/kenney.mjs <dossier des packs Kenney>')
 const OUT = new URL('../public/kenney/', import.meta.url).pathname
-const T = 'fantasy-town-kit', N = 'nature-kit', C = 'castle-kit', D = 'modular-dungeon-kit'
+const T = 'fantasy-town-kit', N = 'nature-kit', C = 'castle-kit', D = 'modular-dungeon-kit', M = 'mini-dungeon', S = 'survival-kit'
 const srcFile = (pack, name) => join(SRC, pack, 'Models', pack === N ? 'GLTF format' : 'GLB format', `${name}.glb`)
 
 // ---------- lecture / écriture GLB ----------
@@ -91,6 +91,7 @@ function build(parts, { center = false } = {}) {
         const m = structuredClone(m0), pbr = (m.pbrMetallicRoughness ??= {})
         assert(!m.normalTexture && !m.occlusionTexture && !m.emissiveTexture && !pbr.metallicRoughnessTexture, `${part.file} : texture de matériau non gérée`)
         pbr.metallicFactor = 0
+        if (part.nature && pbr.baseColorFactor) pbr.baseColorFactor = NATURE_COLORS[m.name] ?? [...pbr.baseColorFactor.slice(0, 3).map(srgbToLinear), pbr.baseColorFactor[3]]
         if (pbr.baseColorTexture) pbr.baseColorTexture.index = tex[pbr.baseColorTexture.index]
         return dedupe(out.materials, m)
       })
@@ -121,10 +122,20 @@ function build(parts, { center = false } = {}) {
 }
 
 // ---------- recettes ----------
-// pièce simple. Nature : sol à y = -0,05 dans le pack, relevé de 0,05. Donjon : 4 unités par case → échelle 0,25.
+// Nature Kit : le pack écrit ses couleurs sRGB (Kd du .mtl) telles quelles dans baseColorFactor, qui est linéaire en glTF :
+// three les éclaircirait (délavées). Tous ses facteurs sont donc convertis de sRGB en linéaire. Herbe et eau sont en plus
+// remplacées (le pack les veut sarcelle et cyan pâle) par des valeurs linéaires choisies pour qu'une face au sol, sous l'éclairage
+// des tuiles de Map3D (ambiante 0,7 + directionnelle 1,6, ACES), sorte à l'écran en herbe sRGB 105,165,70 et eau 65,130,200.
+const srgbToLinear = c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+assert(Math.abs(srgbToLinear(0.5) - 0.214) < 1e-3 && srgbToLinear(0) === 0 && srgbToLinear(1) === 1)
+// Feuillages (sarcelle dans le pack) : écran 80,150,55 et 45,110,50, plus sombres et saturés que l'herbe pour que les arbres se détachent.
+// Terre (terre cuite dans le pack) : écran 165,130,90 (terre battue) et 125,95,65 (berge) ; sert au chemin, aux rives et aux rochers.
+const NATURE_COLORS = { grass: [0.176, 0.479, 0.088, 1], water: [0.082, 0.29, 0.871, 1], leafsGreen: [0.12, 0.392, 0.065, 1], leafsDark: [0.068, 0.227, 0.07, 1],
+  dirt: [0.48, 0.289, 0.148, 1], dirtDark: [0.283, 0.177, 0.099, 1] }
+// pièce simple. Nature : sol à y = -0,05 dans le pack, relevé de 0,05. Donjon : 4 unités par case → échelle 0,25. Survival : 0,5 unité par case → échelle 2.
 const part = (pack, name, o = {}) => {
-  const s = o.s ?? (pack === D ? 0.25 : 1)
-  return { file: srcFile(pack, name), ...o, s, p: o.p ?? [0, pack === N ? 0.05 * s : 0, 0] }
+  const s = o.s ?? (pack === D ? 0.25 : pack === S ? 2 : 1)
+  return { file: srcFile(pack, name), ...o, s, p: o.p ?? [0, pack === N ? 0.05 * s : 0, 0], ...(pack === N && { nature: true }) }
 }
 const one = (pack, name, o = {}) => ({ pack, out: o.out ?? name, parts: [part(pack, name, o)], center: o.center })
 
@@ -183,12 +194,21 @@ const RECIPES = [
   one(D, 'template-wall', { center: true }), one(D, 'template-wall-detail-a', { center: true }), one(D, 'template-detail'),
   one(D, 'gate-door'), one(D, 'gate-metal-bars'), one(D, 'gate'), one(D, 'stairs', { center: true, r: 180 }),
   one(D, 'corridor'), one(D, 'corridor-corner'), one(D, 'corridor-junction'), one(D, 'corridor-intersection'), one(D, 'corridor-end'), one(D, 'room-small'),
+  // --- mobilier (mini-dungeon, déjà à 1 unité par case ; tonneau et coffre pris ici plutôt que dans survival-kit : bois cerclé, plus médiéval) ---
+  one(M, 'barrel'), one(M, 'chest'), one(M, 'table'), one(M, 'chair'), one(M, 'pot'), one(M, 'trap'), one(M, 'stones'),
+  one(M, 'wood-support'), one(M, 'wood-structure'),
+  one(M, 'banner'), // suspendue au bord nord de sa case (z = -0,5), face au sud : à poser au pied d'un mur
+  // panoplie : armes debout contre le bord nord de la case, face au sud
+  { pack: M, out: 'armes', parts: [part(M, 'weapon-spear', { p: [-0.38, 0, -0.3] }), part(M, 'weapon-sword', { p: [-0.18, 0, -0.3] }),
+    part(M, 'shield-rectangle', { p: [0.06, 0, -0.32] }), part(M, 'shield-round', { p: [0.3, 0.19, -0.26] })] },
+  // --- caisses (survival-kit) ---
+  one(S, 'box'), one(S, 'box-large'),
 ]
 
 // ---------- génération ----------
 rmSync(OUT, { recursive: true, force: true })
 let total = 0
-for (const pack of [T, N, C, D]) {
+for (const pack of [T, N, C, D, M, S]) {
   mkdirSync(join(OUT, pack), { recursive: true })
   copyFileSync(join(SRC, pack, 'License.txt'), join(OUT, pack, 'License.txt'))
 }

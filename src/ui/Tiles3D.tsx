@@ -3,7 +3,7 @@ import { Suspense, useLayoutEffect, useMemo, useRef, type ReactNode } from 'reac
 import * as THREE from 'three'
 import { TILE } from '../game/tiles'
 import type { MapObject } from '../game/types'
-import { Guard, noRay, useFade } from './Decor3D'
+import { Guard, noRay, shadeAll, shaded, useFade } from './Decor3D'
 
 // Rendu des cartes en tuiles (map.mode === 'tuiles'). Entrée = données seules ({tiles, objects}) : un générateur n'a rien d'autre à fournir.
 // Contrat des modèles (docs/donnees.md) : 1 unité = 1 case, origine au centre de l'empreinte, base à y = 0, avant vers +z à rot 0.
@@ -25,13 +25,14 @@ const CUBE = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0)
 /** Un maillage du modèle de sol répété sur toutes ses cases (une instance par case). */
 function FloorPart({ mesh, cells, cols }: { mesh: THREE.Mesh; cells: number[]; cols: number }) {
   const ref = useRef<THREE.InstancedMesh>(null)
+  const mat = useMemo(() => shadeAll(mesh.material), [mesh]) // args stables : pas de nouvel InstancedMesh à chaque rendu
   useLayoutEffect(() => {
     const im = ref.current!, t = new THREE.Matrix4()
     cells.forEach((c, i) => im.setMatrixAt(i, t.makeTranslation((c % cols) + 0.5, 0, Math.floor(c / cols) + 0.5).multiply(mesh.matrixWorld)))
     im.instanceMatrix.needsUpdate = true
     im.computeBoundingSphere()
   }, [cells, cols, mesh])
-  return <instancedMesh ref={ref} args={[mesh.geometry, mesh.material, cells.length]} receiveShadow raycast={noRay} />
+  return <instancedMesh ref={ref} args={[mesh.geometry, mat, cells.length]} receiveShadow raycast={noRay} />
 }
 
 function Floor({ id, cells, cols }: { id: string; cells: number[]; cols: number }) {
@@ -54,7 +55,7 @@ function Model({ id, material }: { id: string; material?: (m: THREE.Material) =>
       if (!(m instanceof THREE.Mesh)) return
       m.raycast = noRay // les clics vont au sol (case sous le pointeur)
       if (material) m.material = Array.isArray(m.material) ? m.material.map(material) : material(m.material)
-      else { m.castShadow = m.receiveShadow = true; m.userData.base = m.material }
+      else { m.castShadow = m.receiveShadow = true; m.userData.base = m.material = shadeAll(m.material) }
     })
     return c
   }, [scene, material])
@@ -73,7 +74,7 @@ function Placed({ o, children }: { o: MapObject; children: ReactNode }) {
 
 /** Bloc gris à la taille de l'empreinte (avant rotation : le groupe Placed tourne). */
 const Block = ({ id }: { id: string }) => (
-  <mesh geometry={CUBE} material={GRAY} scale={[TILE[id].w * 0.9, Math.max(0.2, TILE[id].height), TILE[id].d * 0.9]} userData={{ base: GRAY }} castShadow raycast={noRay} />
+  <mesh geometry={CUBE} material={shaded(GRAY)} scale={[TILE[id].w * 0.9, Math.max(0.2, TILE[id].height), TILE[id].d * 0.9]} userData={{ base: shaded(GRAY) }} castShadow raycast={noRay} />
 )
 
 // fantôme de pose : semi-transparent, rouge si la pose est refusée (cache par matériau d'origine)

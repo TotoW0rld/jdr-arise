@@ -124,6 +124,19 @@ export function cleanObjects(list: unknown, cols: number, rows: number): MapObje
   return out
 }
 
+/** Cases (y * cols + x) interdites aux pions des joueurs, cartes en tuiles seulement : sous un objet `solid`, ou sol `water` sans objet `bridge`. */
+export function blockedCells(map: MapDef): Set<number> {
+  const out = new Set<number>(), bridges = new Set<number>()
+  if (map.mode !== 'tuiles') return out
+  for (const o of map.objects ?? []) {
+    const def = TILE[o.id]
+    // shortcut: couloirs et salle du donjon restent franchissables en entier (leurs murs internes ne bloquent pas), découper l'empreinte si ça gêne en jeu
+    if (def?.solid || def?.bridge) for (const c of objectCells(o, def, map.cols)) (def.solid ? out : bridges).add(c)
+  }
+  map.tiles?.forEach((id, i) => { if (TILE[id]?.water && !bridges.has(i)) out.add(i) })
+  return out
+}
+
 function newMap(name: string, imageId: string | null, cols: number, rows: number): MapDef {
   cols = num(cols, 4, 80); rows = num(rows, 4, 80)
   return { id: uid(), name: txt(name, 40) || 'Carte', imageId, cols, rows, vision: 'jour', fog: false, revealed: newRevealed(cols, rows, false), lights: [] }
@@ -164,10 +177,10 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
   const tokenOn = (id?: string) => s.tokens.find(t => t.id === id && t.mapId === map.id)
   const freeCell = () => {
     // on part du centre de la carte : le coin (0,0) est souvent caché par l'interface ou le brouillard
-    const n = map.cols * map.rows, start = Math.floor(map.rows / 2) * map.cols + Math.floor(map.cols / 2)
+    const n = map.cols * map.rows, start = Math.floor(map.rows / 2) * map.cols + Math.floor(map.cols / 2), blocked = blockedCells(map)
     for (let k = 0; k < n; k++) {
       const i = (start + k) % n, x = i % map.cols, y = Math.floor(i / map.cols)
-      if (!s.tokens.some(t => t.mapId === map.id && t.x === x && t.y === y)) return { x, y }
+      if (!blocked.has(i) && !s.tokens.some(t => t.mapId === map.id && t.x === x && t.y === y)) return { x, y }
     }
     return { x: 0, y: 0 }
   }
@@ -371,7 +384,9 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
     case 'moveToken': {
       const t = tokenOn(action.tokenId)
       if (!t || (!isMj && t.playerId !== actorId)) break
-      t.x = num(action.x, 0, map.cols - 1); t.y = num(action.y, 0, map.rows - 1)
+      const x = num(action.x, 0, map.cols - 1), y = num(action.y, 0, map.rows - 1)
+      if (!isMj && blockedCells(map).has(y * map.cols + x)) return deny('Case infranchissable') // le MJ peut forcer
+      t.x = x; t.y = y
       break
     }
     case 'setLight': {

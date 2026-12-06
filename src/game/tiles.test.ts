@@ -30,6 +30,11 @@ describe('catalogue des tuiles', () => {
       if (t.y !== undefined) expect(Number.isFinite(t.y), t.id).toBe(true)
     }
   })
+  it('marque l\'eau, le pont et les objets pleins du vrai catalogue', () => {
+    expect(TILE['n-eau'].water).toBe(true)
+    expect(TILE['n-pont'].bridge).toBe(true)
+    for (const id of ['v-maison-pierre', 'v-mur', 'v-fontaine', 'd-mur', 'd-tonneau', 'v-caisse']) expect(TILE[id].solid, id).toBe(true)
+  })
 })
 
 describe('sampleVillage', () => {

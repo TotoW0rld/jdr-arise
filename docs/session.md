@@ -4,6 +4,10 @@
 
 Format : date — ce qui a été fait — ce qui reste / prochaine étape.
 
+## 2026-12-06 — tuiles : couleurs, Mini Dungeon + Survival, obscurité sur les objets, cases bloquées (terminal 2)
+- Fait : couleurs du Nature Kit converties sRGB → linéaire dans `scripts/kenney.mjs` + surcharges `NATURE_COLORS` (herbe verte, eau bleue, feuillages verts, terre battue). 13 objets ajoutés (Mini Dungeon : tonneau, coffre, charpente, armes, jarre, piège, éboulis, étai, bannière ; Survival Kit : caisses ; table, chaise) : 91 modèles, 2,98 Mo. Masque d'ombre appliqué dans les matériaux (`shadePatch` dans `Decor3D.tsx`) : côté joueur, la partie d'un objet hors lumière est noire, toit compris, en 3D et vue de dessus. Cases bloquées (`blockedCells`, `TileDef.solid/water/bridge`) : un joueur ne va pas sur un objet plein ni dans l'eau sans pont (anneau rouge au glisser, « Case infranchissable »), le MJ passe partout. Vérifié dans Chrome : obscurité, brouillard, blocage, Maj 3×3, dés 3D sur tuiles, zoom molette, cartes image non régressées. Commité.
+- Reste : figurine `.glb` sur carte en tuiles non testée à la main ; couleur de la terre battue non capturée (calculée) ; écorce et bois du Nature Kit encore orangés ; pas de torche murale ; murs internes des couloirs du donjon non bloquants.
+
 ## 2026-12-06 — cartes en tuiles 3D (modèles Kenney CC0) (terminal 2)
 - Fait : mode de carte `tuiles` construit case par case. 78 modèles Kenney (village, nature, château, donjon ; 2,7 Mo) dans `public/kenney/`, catalogue `src/game/tiles.ts`, script `scripts/kenney.mjs`. Moteur : `MapDef.tiles/objects`, actions MJ `paintTiles`, `placeObject`, `removeObject`, `cleanTiles`/`cleanObjects` réutilisables par de futurs générateurs. Rendu `Tiles3D.tsx` (sol instancié, objets estompés devant un pion) ; la 2D d'une carte en tuiles est la même scène en caméra de dessus (`Map3D ortho`). Lanternes et feux éclairent (`TileDef.light`). Éditeur MJ (onglet Carte) : nouvelle carte en tuiles, « Village de l'étage 1 », palette par catégorie, gommes, rotation R. Testé dans Chrome (MJ + joueur) : pose, rotation, gommes, 2D/3D, pénombre, lanternes, brouillard OK. Commité.
 - Reste : générateurs automatiques village/forêt/donjon (non faits, voulus plus tard) ; Maj 3×3 du pinceau sol et zoom molette non vérifiés à la main ; orientation de l'escalier du donjon à confirmer ; l'eau du nature-kit est très pâle ; section Décor de couvert masquée en mode tuiles (choix).
@@ -26,8 +30,3 @@ Format : date — ce qui a été fait — ce qui reste / prochaine étape.
 - Fait : reconnexion avec le même pseudo (l'ancienne connexion est remplacée) ; toasts masqués pendant la popup de niveau ; MJ → Session → « Fiche » ouvre la fiche de chaque joueur (lecture seule, compétences verrouillées visibles) ; spécialisation au niveau 20 soumise à l'autorisation du MJ (`allowSubclass`), annoncée dans la popup. Tout testé dans Chrome : OK.
 - Commité.
 - À savoir : en dev, un rechargement à chaud (HMR) peut garder l'ancien hôte PeerJS vivant → « code déjà hébergé » ; un vrai rechargement de page règle ça. Le MJ ne peut pas modifier la fiche d'un joueur (lecture seule) : il faudrait des actions moteur avec `playerId` cible.
-
-## 2026-12-05 — compétences cachées + popups de niveau
-- Fait : un joueur ne voit que ses compétences débloquées (`Sheet`, `showLocked` pour le MJ). Popup `LevelUp` (niveau, rang, points) puis compétences débloquées (`SkillInfo`). Testé dans Chrome (5000 XP → niveau 11, 3 compétences) : OK.
-- Commité.
-- Vu pendant le test : les notifications système s'affichent par-dessus la popup pendant quelques secondes ; après fermeture de l'onglet d'un joueur, se reconnecter avec le même pseudo donne « Ce pseudo est déjà utilisé » ; spécialisation sans popup ; le MJ ne peut pas ouvrir la fiche d'un joueur.
