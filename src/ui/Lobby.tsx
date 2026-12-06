@@ -32,7 +32,8 @@ export function Lobby() {
     <main className="min-h-full grid place-items-center p-6">
       <div className="w-full max-w-3xl">
         <h1 className="text-center text-4xl font-bold tracking-[.35em] text-accent">SYSTÈME</h1>
-        <p className="text-center label mt-1 mb-6">Jeu de rôle en ligne · interface de session</p>
+        <p className="text-center label mt-1">Jeu de rôle en ligne · interface de session</p>
+        <p className="text-center mt-2 mb-6"><a className="btn" href={`${import.meta.env.BASE_URL}guide.html`} target="_blank" rel="noopener">Guide du jeu</a></p>
 
         <Win title="Identité" className="mb-4">
           <label className="block p-3">

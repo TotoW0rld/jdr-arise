@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "node scripts/guide.mjs && tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
     "extract": "node scripts/extract-classes.mjs",
-    "sprites": "node scripts/sprites.mjs"
+    "sprites": "node scripts/sprites.mjs",
+    "guide": "node scripts/guide.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",

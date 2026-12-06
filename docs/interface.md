@@ -8,13 +8,13 @@ Code : `src/App.tsx`, `src/ui/*.tsx`. Style → `design.md`. Cartes → `carte.m
 
 ## `Lobby.tsx` — accueil
 
-Pseudo (mémorisé dans `localStorage` `arise.name`), créer une partie (rôle MJ/Joueur), reprendre / supprimer une sauvegarde, importer un `.json`, rejoindre par code (`arise.code`).
+Pseudo (mémorisé dans `localStorage` `arise.name`), créer une partie (rôle MJ/Joueur), reprendre / supprimer une sauvegarde, importer un `.json`, rejoindre par code (`arise.code`). Bouton « Guide du jeu » sous le titre (nouvel onglet, voir « Guide utilisateur » plus bas).
 
 ## `Game.tsx` — écran de partie
 
 - Carte plein écran en fond, panneaux par-dessus (`pointer-events` seulement sur les panneaux).
 - État d'UI **local, non synchronisé** : `selected` (token ciblé), `view` 2D/3D, `gmTool` (outil carte MJ), `sheet` (onglet de fiche ouvert), `picking` (choix de fiche), `side` (journal affiché), `moveMode` (mode de déplacement `MoveMode`, gardé dans `localStorage` `arise.moveMode`, défaut Marche ; passé au HUD et aux cartes `Map2D`/`Map3D` par la prop `moveMode`). Touches 1/2/3 = Marche / Course / Marche silencieuse (`useEffect` de `Game`, ignorées dans un champ et avec Ctrl/Alt/Méta).
-- Barre du haut : code (clic = copie), rôle, joueurs connectés, bascule 2D/3D, Journal, Créer ma fiche, Quitter.
+- Barre du haut : code (clic = copie), rôle, joueurs connectés, bascule 2D/3D, Journal, Créer ma fiche, Guide (nouvel onglet), Quitter.
 - Bandeau initiative + mission sous la barre du haut.
 - Calque des dés 3D `DiceTray` (`Dice3D.tsx`, voir `carte.md`) entre la carte et les panneaux, en 2D comme en 3D.
 - Gauche : `GmPanel` (MJ uniquement). Droite : `Log` + `Dice`. Bas : `Hud` (si fiche) ; MJ sans fiche : petite fenêtre `MoveBar` seule en bas à droite.
@@ -49,3 +49,11 @@ Rang, nom, classe, niveau ; jauges PV/MP/XP ; DEF, regen, bonus ; bouton points 
 ## `Side.tsx`
 
 `Log` (journal coloré par type ; entrées `hidden` en italique atténué, info-bulle « Visible par le MJ uniquement »), `Dice` (d4→d100, nombre, modificateur, jets d'attribut ; case « Lancer caché » pour le MJ, état local qui reste cochée entre les lancers et envoie `hidden` sur chaque `roll` ; pour tous, MJ sans fiche compris : bouton « Skin : <nom> » (`aria-expanded`) qui déplie `DiceSkinPicker` + réglage du son, curseur Volume et case « Couper le son », lus/écrits par `diceAudio`/`setDiceAudio` de `diceSound.ts`, local au navigateur, non synchronisé), `Initiative` (ordre, tour actif surligné, clic = sélection), `Toasts` (entrées `toast`, 5 s ; prop `muted` pendant `LevelUp`).
+
+## Guide utilisateur (`docs/guide.md` → `public/guide.html`)
+
+- Source unique : `docs/guide.md` (bouton par bouton, tutoiement, non technique). **Toute modification visible de l'interface met à jour ce guide**, puis `npm run guide`.
+- `scripts/guide.mjs` (`render`, `parse`, `inline`) convertit un Markdown restreint (`#`/`##`/`###`, paragraphes, listes `-` imbriquées par 2 espaces, tableaux, `**gras**`, `` `touche` `` → `<kbd>`, « 🎲 Joueur » / « 👑 MJ » → pastilles) en page autonome : CSS et JS en ligne, aucune requête externe, polices du jeu seulement si installées (pas de Google Fonts), < 60 Ko. Placeholder dans le texte : `‹nom›` (pas `<nom>`).
+- Page : sommaire fixe à gauche (barre horizontale collante sous 800 px), section active surlignée au défilement, recherche sans accents ni casse (≥ 2 caractères) qui masque le reste, surligne (`<mark>`) et grise les sections vides du sommaire.
+- `npm run build` régénère la page ; `src/data/guide.test.ts` échoue si `public/guide.html` n'est plus à jour (`<meta name="source-hash">`) ou dépasse 60 Ko.
+- Liens : `Lobby` (« Guide du jeu ») et barre du haut de `Game` (« Guide »), `href={`${import.meta.env.BASE_URL}guide.html`}`, `target="_blank"`.

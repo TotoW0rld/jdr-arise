@@ -19,6 +19,7 @@ Avant de chercher dans le code, ouvre **uniquement** le doc du thème concerné.
 | Carte 2D/3D, brouillard, obscurité, torches, tokens | `docs/carte.md` |
 | Fiches HTML, extraction des classes, Google Drive, import de fiche | `docs/donnees.md` |
 | Limites connues, raccourcis, idées non faites | `docs/limites.md` |
+| Guide utilisateur (texte des écrans, pour les joueurs) | `docs/guide.md` (puis `npm run guide`) |
 
 ## Commandes
 
