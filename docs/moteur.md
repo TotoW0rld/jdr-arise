@@ -26,7 +26,7 @@ Code : `src/game/reducer.ts`. Tests : `src/game/game.test.ts`. Ne tourne **que c
 | `spendPoint {attr}` | Dépense un point d'évolution |
 | `chooseSubclass {id}` | Spécialisation (niveau requis + `subclassAllowed` du MJ, définitif) |
 | `toggleSlot {skillId}` | Équipe/retire un sort (Magicien) |
-| `useSkill {skillId \| null, targetId?}` | MP, cooldown, dégâts/soins auto sur la cible (soin : soi par défaut). Entrée du sort : `fx` du lanceur `spell` (compétence) ; attaque de base `attack` si un objet est équipé en `mainD` ou `mainG`, sinon `punch` |
+| `useSkill {skillId \| null, targetId?}` | MP, cooldown, dégâts/soins auto sur la cible (soin : soi par défaut). Entrée du sort : `fx` du lanceur `spell` (compétence) ; attaque de base `attack` si une arme est en main (`mainD` ou `mainG` : objet dont `itemModel(model)?.kind !== 'bouclier'`, donc aussi un objet sans modèle créé par le MJ), sinon `punch` (mains vides ou bouclier seul) |
 | `equip {itemId}` / `unequip {slot}` | Équipement |
 | `useItem {itemId}` / `dropItem {itemId}` | Consommable (`fx: interact` sur le pion du joueur s'il est sur la carte active) / jeter |
 | `roll {sides, count, mod, label?, hidden?}` | Jet de dés ; l'entrée de journal porte `dice {sides, values, mod, skin?}` (valeurs tirées par le moteur, l'animation 3D ne tire rien ; `skin` = `Player.diceSkin` du lanceur au moment du jet, absent = classique : tout le monde voit le skin de celui qui lance). `hidden` (MJ seulement, ignoré pour un joueur) → entrée privée `to: actorId`, `hidden: true`, texte « (caché) » : filtrée par `viewFor` pour les joueurs, visible de tous les MJ |
@@ -48,7 +48,7 @@ Code : `src/game/reducer.ts`. Tests : `src/game/game.test.ts`. Ne tourne **que c
 | `startCombat` / `endCombat {xp?}` | Initiative ; fin = XP de `combat.xpPool` (ou montant forcé) partagée à parts égales |
 | `giveXp {playerId, amount}` | XP hors combat |
 | `allowSubclass {playerId, allowed}` | Autorise (ou retire) le choix de spécialisation : `Character.subclassAllowed`, journal privé au joueur |
-| `giveItem {playerId, item, equip?}` | Trésor dans l'inventaire ou équipé directement |
+| `giveItem {playerId, item, equip?}` | Trésor dans l'inventaire ou équipé directement (`item` filtré par `sanitizeItem`, voir « Équipement 3D ») |
 | `rest` | Repos long pour tous |
 | `addMap` / `updateMap` / `setActiveMap` / `removeMap` | Cartes (pas de changement pendant un combat). Grille 4–100 × 4–100. `addMap {name, imageId, cols, rows, mode?, props?, tiles?, objects?, explore?, zones?}` n'active **pas** la carte (passer par `setActiveMap`) ; `props` filtrés par `cleanProps` (type connu, case dans la grille, un par case, 2000 max) ; `mode: 'tuiles'` force `imageId: null` ; `tiles` / `objects` filtrés par `cleanTiles` / `cleanObjects` (mêmes règles que les actions ci-dessous, objets gardés dans l'ordre reçu) ; `explore: true` → exploration avec `unlocked: {}` ; `zones` filtrées par `cleanZones`. `updateMap.patch.mode` validé ; `patch.explore` booléen (l'allumer débloque autour des pions) ; redimensionner retire torches, décor et objets hors grille, garde les sols aux mêmes (x, y), rogne les zones (`cleanZones`, `unlocked` gardé) |
 | `fogPaint {cells, reveal}` / `fogAll {reveal}` | Brouillard |
@@ -87,6 +87,10 @@ Pur, partagé par l'UI (survol) et l'hôte. 4 directions, un pas = une case. Cas
 ## Personnages prédéfinis (`characters.ts`)
 
 `CHARACTERS` (id → `{ label, file }`, fichiers `.glb` dans `public/characters/`), `CharacterId`, `ANIMS_FILE` (animations partagées), `presetOf(model) → CharacterId | null` (lit `perso:<id>`). Aucune fiche ni joueur d'exemple n'est lié aux cartes d'exemple : pas de figurine par défaut, le joueur choisit dans sa fiche.
+
+## Équipement 3D (`items.ts`)
+
+`ITEM_MODELS` (id → `{ name, file, slot, kind }`, fichiers `.glb` dans `public/items/`), `ItemModelId`, `ItemKind = 'arme' | 'bouclier'` (pas encore d'armure 3D : voir limites.md), `itemModel(id) → def | undefined` (id inconnu → undefined, `Object.hasOwn`). `Item.model?: ItemModelId` = modèle porté par le personnage. `sanitizeItem` (`rules.ts`) garde `model` seulement s'il est dans `ITEM_MODELS` et force alors `slot` au slot du catalogue ; tout objet entrant y passe (`giveItem`, `importCharacter`). `importCharacter` : un objet à modèle trouvé dans un autre slot d'équipement retourne dans l'inventaire. Les sauvegardes sont rechargées telles quelles (pas de `sanitizeItem`) : un `model` inconnu y est sans effet, `itemModel` renvoie undefined. `ITEM_PRESETS: Omit<Item, 'id'>[]` = objets prêts à donner par le MJ (`giveItem`), un par modèle. Pas d'équipement de départ.
 
 ## Helpers exportés
 

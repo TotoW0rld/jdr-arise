@@ -1,8 +1,9 @@
-// Pions 3D sans React : animation par pion (mixer, clips partagés), bâton du mage fait en code, et `Motion` (mouvement de tous
+// Pions 3D sans React : animation par pion (mixer, clips partagés), pose des objets portés, et `Motion` (mouvement de tous
 // les pions, un seul useFrame dans `PawnMotion`). Composants dans Pawn3D.tsx ; voir docs/carte.md.
 import type { RefObject } from 'react'
 import * as THREE from 'three'
-import type { Fx, LogEntry, Token } from '../game/types'
+import { itemModel, type ItemKind } from '../game/items'
+import type { Character, Fx, LogEntry, Slot, Token } from '../game/types'
 import { SHADOW, shadowDirty } from './Decor3D'
 import { clipOf, prune, stepWalker, track, type Clip, type Walker } from './walk'
 
@@ -44,51 +45,40 @@ function once(r: Rig, clip: THREE.AnimationClip, now: number, jump = false) {
   r.shotEnd = now + clip.duration - FADE // le retour à la boucle se fond dans la fin du clip
 }
 
-// --- Bâton du mage : fait en code, géométries et matériaux créés une fois, cristal qui pulse (pas de lumière : sprite additif) ---
-const STAFF_LEN = 1.65, GRIP = 0.85 // longueur (m), main à 0,85 m du bas (mains à ~0,9 m en attente : le bout frôle le sol)
-const SHAFT = new THREE.CylinderGeometry(0.017, 0.024, STAFF_LEN, 7).translate(0, STAFF_LEN / 2 - GRIP, 0)
-const FERRULE = new THREE.ConeGeometry(0.026, 0.07, 7).rotateX(Math.PI).translate(0, -GRIP - 0.03, 0)
-const COLLAR = new THREE.CylinderGeometry(0.02, 0.034, 0.1, 7).translate(0, STAFF_LEN - GRIP + 0.03, 0)
-const GEM = new THREE.OctahedronGeometry(0.055).scale(1, 2.1, 1).translate(0, STAFF_LEN - GRIP + 0.17, 0)
-const WOOD = new THREE.MeshStandardMaterial({ color: '#3a2618', roughness: 0.75 })
-const METAL = new THREE.MeshStandardMaterial({ color: '#8d939c', metalness: 0.85, roughness: 0.35 })
-const GLOW = new THREE.MeshStandardMaterial({ color: '#3fc8f0', emissive: '#12a6ff', emissiveIntensity: 1.3, roughness: 0.15 })
-let haloTex: THREE.Texture | null = null
-const HALO = new THREE.SpriteMaterial({ color: '#59d8ff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })
-export function makeStaff() {
-  if (!haloTex) {
-    const cv = document.createElement('canvas')
-    cv.width = cv.height = 64
-    const c = cv.getContext('2d')!, g = c.createRadialGradient(32, 32, 0, 32, 32, 32)
-    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.3, 'rgba(255,255,255,.35)'); g.addColorStop(1, 'rgba(255,255,255,0)')
-    c.fillStyle = g; c.fillRect(0, 0, 64, 64)
-    haloTex = HALO.map = new THREE.CanvasTexture(cv)
-    HALO.needsUpdate = true
+// --- Objets portés (items.ts) : accrochés à un os des personnages prédéfinis (squelette commun), voir docs/carte.md ---
+/** Os de chaque emplacement porté (casque : aucun modèle pour l'instant). */
+export const HOLD: Partial<Record<Slot, string>> = { mainD: 'hand_r', mainG: 'hand_l', casque: 'head' }
+/** Objets 3D portés par un personnage : os, fichier (public/), arme ou bouclier. */
+export function heldItems(c: Character | null | undefined) {
+  const out: { bone: string; file: string; kind: ItemKind }[] = []
+  for (const [slot, bone] of Object.entries(HOLD) as [Slot, string][]) {
+    const d = itemModel(c?.equipment[slot]?.model)
+    if (d) out.push({ bone, file: d.file, kind: d.kind })
   }
-  const s = new THREE.Group()
-  for (const [geo, mat] of [[SHAFT, WOOD], [FERRULE, METAL], [COLLAR, METAL], [GEM, GLOW]] as const) {
-    const m = new THREE.Mesh(geo, mat)
-    m.castShadow = mat !== GLOW
-    m.raycast = () => null
-    s.add(m)
-  }
-  const halo = new THREE.Sprite(HALO)
-  halo.position.y = STAFF_LEN - GRIP + 0.17
-  halo.scale.setScalar(0.42)
-  halo.raycast = () => null
-  s.add(halo)
-  return s
+  return out
 }
-const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), sv = new THREE.Vector3()
-/** Tient le bâton (enfant de l'os de la main) vertical dans la pose actuelle, à l'échelle du monde ; il suit ensuite la main. */
-export function upright(staff: THREE.Object3D, body: THREE.Object3D) {
-  const hand = staff.parent!
-  hand.updateWorldMatrix(true, false)
-  body.updateWorldMatrix(true, false)
-  staff.quaternion.copy(hand.getWorldQuaternion(qa).invert().multiply(body.getWorldQuaternion(qb)))
-  staff.scale.setScalar(1 / hand.getWorldScale(sv).y) // pion et carte à l'échelle 1 : bâton en mètres
-  staff.position.set(-0.035, 0.08, 0) // dans le poing : +Y local vers les doigts, paume côté −X (mètres)
+/**
+ * Pose de l'objet dans son os, une par os (convention des fichiers : docs/donnees.md « Objets 3D »). Calculée hors ligne sur la
+ * pose d'attente (Idle_Loop, t = 0) du squelette commun : +Y de l'objet vers le haut penché de 15° vers l'avant, +Z vers l'extérieur
+ * du bras (main gauche = cible miroir). Le point de prise (`p`, m) est dans le poing, côté paume.
+ * shortcut: casque sans pose calée (identité sur `head`), à caler avec le premier modèle de casque
+ * shortcut: une pose par os pour toutes les poses : Sword_Attack est faite pour une prise le long de ±Z de la main (la lame balaie vers
+ *   l'avant au lieu de trancher), à corriger par une pose par clip (ou animations d'arme) si le coup d'épée se voit mal
+ */
+const GRIP: Record<string, { q: THREE.Quaternion; p: THREE.Vector3 }> = {
+  hand_r: { q: new THREE.Quaternion(-0.6576, -0.3269, -0.6472, -0.2045).normalize(), p: new THREE.Vector3(-0.035, 0.08, 0) },
+  hand_l: { q: new THREE.Quaternion(0.8006, -0.3171, -0.4786, 0.1715).normalize(), p: new THREE.Vector3(0.035, 0.08, 0) },
 }
+/** Place `obj` (enfant de `bone`) dans la main, à sa taille réelle (échelle du squelette compensée jusqu'à `root`). */
+export function grip(obj: THREE.Object3D, bone: THREE.Object3D, root: THREE.Object3D) {
+  const g = GRIP[bone.name]
+  if (g) { obj.quaternion.copy(g.q); obj.position.copy(g.p) }
+  let k = 1
+  for (let n: THREE.Object3D | null = bone; n && n !== root.parent; n = n.parent) k *= n.scale.y
+  obj.scale.setScalar(1 / k)
+}
+/** Matériaux émissifs des objets portés (cristal du bâton) : pulsation dans `Motion.step` (un uniforme, aucun coût de rendu). */
+export const GLOWS = new Set<THREE.MeshStandardMaterial>()
 
 type Cell = { x: number; y: number } | null
 /**
@@ -111,11 +101,13 @@ export class Motion {
   private walking = false
   private tick = 0
   private dead = new Set<string>()
+  /** Pions qui tiennent une arme 3D (`heldItems`) : `attack` joue Sword_Attack, sinon Punch_Cross (mains vides, bouclier seul, monstre). */
+  private armed = new Set<string>()
   /** Orientation voulue d'un pion à l'arrêt (vers sa cible), oubliée au premier pas. */
   private face = new Map<string, number>()
   /** Dernier id du journal déjà vu ; null avant le premier `sync` (rien n'est rejoué au montage). */
   private seen: number | null = null
-  sync(tokens: Token[], drag: { id: string; x: number; y: number } | null, turn: string | undefined, party: string[], dead: Set<string>, log: LogEntry[]) {
+  sync(tokens: Token[], drag: { id: string; x: number; y: number } | null, turn: string | undefined, party: string[], dead: Set<string>, armed: Set<string>, log: LogEntry[]) {
     const now = performance.now() / 1000
     for (const t of tokens) track(this.walkers, t, now)
     prune(this.walkers, tokens)
@@ -123,12 +115,14 @@ export class Motion {
     this.turn = turn
     this.party = party
     this.dead = dead
+    this.armed = armed
     this.fx(tokens, log)
   }
   /**
    * Nouvelles entrées du journal (id > dernier vu) : leurs `fx` mis en file sur le rig du pion. Coup (hit) : Hit_Chest ou Hit_Head
    * selon la parité de l'id (même choix sur tous les écrans). Attaque, coup de poing, sort : le pion se tourne vers le premier pion
-   * touché (`hit`) dans les entrées suivantes. Pion sans rig (statique, pas encore chargé) ou mort : rien.
+   * touché (`hit`) dans les entrées suivantes. `attack` sans arme 3D en main → coup de poing. Pion sans rig (statique, pas encore
+   * chargé) ou mort : rien.
    */
   private fx(tokens: Token[], log: LogEntry[]) {
     const last = log.length ? log[log.length - 1].id : 0
@@ -139,7 +133,7 @@ export class Motion {
       for (const { tokenId, fx } of e.fx!) {
         const r = this.rigs.get(tokenId)
         if (!r || r.dead || r.shots.length > 3) continue
-        for (const s of fx === 'hit' ? [e.id % 2 ? 'hitHead' as const : 'hitChest' as const] : SHOTS[fx]) {
+        for (const s of fx === 'hit' ? [e.id % 2 ? 'hitHead' as const : 'hitChest' as const] : SHOTS[fx === 'attack' && !this.armed.has(tokenId) ? 'punch' : fx]) {
           const clip = r.clips[s]
           if (clip) r.shots.push(clip)
         }
@@ -205,8 +199,7 @@ export class Motion {
     if (moving && ++this.tick % 4 === 0) SHADOW.frames = Math.max(SHADOW.frames, 1)
     else if (!moving && this.walking) shadowDirty()
     this.walking = moving
-    const p = Math.sin(t * 2.2)
-    GLOW.emissiveIntensity = 1.3 + 0.45 * p
-    HALO.opacity = 0.55 + 0.2 * p
+    const p = 1 + 0.35 * Math.sin(t * 2.2)
+    for (const m of GLOWS) m.emissiveIntensity = m.userData.glow * p
   }
 }

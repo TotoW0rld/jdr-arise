@@ -6,7 +6,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { CHARACTERS, presetOf } from '../game/characters'
 import { activeMap, activeTokenId, tokenHp } from '../game/reducer'
 import { TILE } from '../game/tiles'
-import { VISION, type MapObject } from '../game/types'
+import { VISION, type MapObject, type Token } from '../game/types'
 import { lightSources, mapZones, seenTokens, zoneAt, zoneNeighbors, type Light } from '../game/vision'
 import { dispatch } from '../net/session'
 import { Guard, Props3D, SHADE, SHADOW, fadePlane, shadePatch, shadowDirty } from './Decor3D'
@@ -15,7 +15,7 @@ import { SHADE_K, TURN_COLOR, alphaCanvas, brushAction, brushCells, isBrush, obj
 import { Tiles3D, footprint } from './Tiles3D'
 import { Haze, Horizon3D, Sky3D } from './Horizon3D'
 import { Figure, PathPreview, PawnMotion } from './Pawn3D'
-import { Motion } from './pawns'
+import { heldItems, Motion } from './pawns'
 import { budgetOf, moverOf, planPath, tokenAt } from './walk'
 import { skyFor } from './horizon'
 
@@ -354,7 +354,10 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell, moveM
   // position affichée des pions : marcheurs synchronisés par Token.walk (walk.ts), un seul useFrame (PawnMotion)
   const [m] = useState(() => new Motion())
   const dead = new Set(tokens.filter(t => tokenHp(state, t)[0] <= 0).map(t => t.id)) // mort = état (Death01 figée), animations de combat : `state.log`
-  useLayoutEffect(() => m.sync(tokens, drag, turn?.id, party.map(t => t.id), dead, state.log))
+  // objets 3D portés : joueurs à personnage prédéfini seulement (squelette commun) ; monstres sans inventaire
+  const heldOf = (t: Token) => (t.playerId && presetOf(state.players[t.playerId]?.model) ? heldItems(state.players[t.playerId]?.character) : [])
+  const armed = new Set(tokens.filter(t => heldOf(t).some(h => h.kind === 'arme')).map(t => t.id))
+  useLayoutEffect(() => m.sync(tokens, drag, turn?.id, party.map(t => t.id), dead, armed, state.log))
   const brush = (c: { x: number; y: number } | null, big: boolean, stroke: Stroke) => {
     const a = brushAction(tool, brushCells(map, c, big, stroke))
     if (a) dispatch(a)
@@ -527,7 +530,7 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell, moveM
                   setDrag({ id: t.id, x: t.x, y: t.y })
                 }}>
                 {url
-                  ? <Guard key={url} fallback={pawn}><Suspense fallback={pawn}><Figure url={url} preset={preset} dead={look.dead} label={label} id={t.id} rigs={m.rigs} /></Suspense></Guard>
+                  ? <Guard key={url} fallback={pawn}><Suspense fallback={pawn}><Figure url={url} preset={preset} dead={look.dead} label={label} id={t.id} rigs={m.rigs} held={heldOf(t)} /></Suspense></Guard>
                   : pawn}
                 {t.id === active && (
                   <mesh rotation-x={-Math.PI / 2} position-y={0.1}>

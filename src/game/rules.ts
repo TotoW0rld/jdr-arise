@@ -1,4 +1,5 @@
 // Règles pures, reprises des fiches HTML et du document « Statistique ».
+import { itemModel, type ItemModelId } from './items'
 import { CLASSES, SLOTS, XP_COSTS, type Attr, type Character, type ClassId, type Item, type MoveMode, type Skill, type Slot } from './types'
 
 export const uid = () => Math.random().toString(36).slice(2, 10)
@@ -108,10 +109,13 @@ function sanitizeItem(v: unknown): Item | null {
   const name = str(o.name, 60).trim()
   if (!name) return null
   const dice = (d: unknown) => (typeof d === 'string' && rollDice(d) ? str(d, 20) : undefined)
+  const model = itemModel(typeof o.model === 'string' ? o.model : undefined)
   return {
     id: uid(), name, desc: str(o.desc, 200) || undefined, qty: int(o.qty, 1, 999, 1),
-    slot: typeof o.slot === 'string' && o.slot in SLOTS ? (o.slot as Slot) : undefined,
+    // un objet à modèle 3D ne va que dans le slot de son modèle
+    slot: model ? model.slot : typeof o.slot === 'string' && o.slot in SLOTS ? (o.slot as Slot) : undefined,
     hp: dice(o.hp), mp: dice(o.mp),
+    ...(model && { model: o.model as ItemModelId }),
   }
 }
 export { sanitizeItem }
@@ -163,7 +167,8 @@ export function importCharacter(json: unknown): Character {
   }
   for (const slot of Object.keys(SLOTS) as Slot[]) {
     const item = sanitizeItem(o.equipment?.[slot])
-    if (item) c.equipment[slot] = { ...item, slot, qty: 1 }
+    if (item?.model && item.slot !== slot) c.inventory.push(item) // modèle rangé dans le mauvais slot : retour au sac
+    else if (item) c.equipment[slot] = { ...item, slot, qty: 1 }
   }
   c.hp = int(o.hp, 0, maxHp(c), maxHp(c))
   c.mp = int(o.mp, 0, maxMp(c), maxMp(c))

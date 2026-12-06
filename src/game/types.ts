@@ -1,3 +1,4 @@
+import type { ItemModelId } from './items'
 import data from '../data/classes.json'
 
 export type ClassId = 'assassin' | 'guerrier' | 'healer' | 'magicien' | 'ranger'
@@ -33,6 +34,7 @@ export type Slot = keyof typeof SLOTS
 export interface Item {
   id: string; name: string; desc?: string; qty: number
   slot?: Slot
+  model?: ItemModelId // équipement 3D porté (ITEM_MODELS de items.ts) ; impose `slot`
   hp?: string; mp?: string // consommable : dés ou valeur fixe rendus à l'utilisation ("2d4", "10")
 }
 export interface Character {

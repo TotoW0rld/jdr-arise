@@ -8,6 +8,7 @@ import {
 } from './types'
 import { TILE, type TileDef } from './tiles'
 import { presetOf } from './characters'
+import { itemModel } from './items'
 import { checkPath, pathCost } from './path'
 import { forgetZones, lockedCells, mapZones, newRevealed, seenTokens, zonesNear } from './vision'
 
@@ -379,7 +380,8 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       const effect = skill ? skillEffect(skill) : { kind: 'dmg' as const, expr: c.atk }
       const label = skill ? `${skill.icon} ${skill.name}` : '⚔️ Attaque'
       const cost = skill ? ` (−${skill.cost} MP, CD ${skill.cd}T)` : ''
-      const anim = fx(self, skill ? 'spell' : c.equipment.mainD || c.equipment.mainG ? 'attack' : 'punch') // arme = un objet en main
+      const weapon = [c.equipment.mainD, c.equipment.mainG].some(i => i && itemModel(i.model)?.kind !== 'bouclier') // objet sans modèle = arme
+      const anim = fx(self, skill ? 'spell' : weapon ? 'attack' : 'punch')
       if (!effect) { log('skill', `${c.name} utilise ${label} — ${skill!.effect ?? skill!.dmg ?? skill!.heal ?? ''}${cost}`, anim); break }
       const roll = rollDice(effect.expr)!
       const total = roll.total + power(c)

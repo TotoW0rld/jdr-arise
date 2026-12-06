@@ -49,6 +49,8 @@ Skins de dés 3D (`SKINS` dans `src/ui/dice.ts`, détail dans `carte.md`) — bo
 | `.input` | Champs de saisie |
 | `.label` | Petit libellé en capitales |
 
+Pastille « 3D » d'un objet à modèle 3D (`Mark3D`, `Sheet.tsx`) : `font-mono` 10 px, liseré `accent` à 60 %, texte `accent` (aucune nouvelle couleur).
+
 ## Composants de base (`kit.tsx`)
 
 `Win {title?, right?}` fenêtre · `Btn {on?, danger?}` bouton · `Bar {value, max, color, label?, slim?}` jauge (rôle `meter`) · `Modal {title, onClose?, wide?}` · `readFile(file, 'text'|'dataURL')` · `download(nom, data)` · `ModelField {label, model?, onChange}` import/retrait d'une figurine `.glb` (`addModel`, 5 Mo max ; erreur en `role="alert"`), utilisé par le panneau MJ et la fiche.

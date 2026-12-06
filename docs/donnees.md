@@ -1,7 +1,7 @@
 # Données : fiches, extraction, Drive
 
 Code : `fiches/`, `scripts/extract-classes.mjs`, `src/data/classes.json` (généré), `importCharacter` dans `src/game/rules.ts`.
-Modèles 3D des cartes en tuiles : `scripts/kenney.mjs`, `scripts/medieval.mjs` et `scripts/nature.mjs`, `public/kenney/`, `public/medieval/` et `public/nature/` (générés), `src/game/tiles.ts` (catalogue `TILES`), `src/game/sampleVillage.ts`, `src/game/sampleTavern.ts`, `src/game/sampleAlley.ts`, `src/game/sampleBigVillage.ts`, `src/game/tiles.test.ts`. Sprites 2D : `scripts/sprites.mjs` (+ `scripts/sprites.html`, `scripts/sprites-page.js`), `public/sprites/` (générés). Personnages animés : `scripts/characters.mjs` (+ `scripts/characters.html`, rendu de contrôle), `public/characters/` (généré).
+Modèles 3D des cartes en tuiles : `scripts/kenney.mjs`, `scripts/medieval.mjs` et `scripts/nature.mjs`, `public/kenney/`, `public/medieval/` et `public/nature/` (générés), `src/game/tiles.ts` (catalogue `TILES`), `src/game/sampleVillage.ts`, `src/game/sampleTavern.ts`, `src/game/sampleAlley.ts`, `src/game/sampleBigVillage.ts`, `src/game/tiles.test.ts`. Sprites 2D : `scripts/sprites.mjs` (+ `scripts/sprites.html`, `scripts/sprites-page.js`), `public/sprites/` (générés). Personnages animés : `scripts/characters.mjs` (+ `scripts/characters.html`, rendu de contrôle), `public/characters/` (généré). Objets 3D portés : `scripts/items.mjs`, `public/items/` (généré).
 
 ## Sources Google Drive
 
@@ -413,7 +413,7 @@ Le script vide et réécrit `public/characters/`, vérifie le contrat (ci-dessou
 
 `anims.glb` 0,26 Mo (0,07 Mo gzip) ; `textures/` 11 fichiers, 0,53 Mo ; total 5,8 Mo. Un personnage chargé = son `.glb` + ses 4 à 6 textures + `anims.glb`.
 
-**Magicien** (en attente de validation par l'utilisateur ; ambiance Solo Leveling / SAO, ni chapeau pointu ni barbe) : rôdeuse à capuche, tissu vert → bleu nuit, cuir brun → anthracite, métal en gris froid (`mageTextures`, par teinte et saturation sur la texture Ranger). **Liseré** cyan `#4cc9f0` : bord (3 px à 1024) des zones de tissu du dépliage = bords de la capuche, du gilet, de la ceinture et quelques coutures ; peint en cyan dans `Mage.jpg` et seul allumé dans `Mage_Emissive.png` (`emissiveFactor` 1). Femme : la capuche du pack est faite pour elle (aperçu du pack), silhouette plus fine qui lit « lanceur de sorts » ; `Hair_Long` noir dépasse de la capuche et encadre le visage. **Pas de cape** : la version Standard du pack de tenues n'a que Ranger et Peasant, aucune cape ni manteau long. Bâton : fait en code, attaché à `hand_r`.
+**Magicien** (en attente de validation par l'utilisateur ; ambiance Solo Leveling / SAO, ni chapeau pointu ni barbe) : rôdeuse à capuche, tissu vert → bleu nuit, cuir brun → anthracite, métal en gris froid (`mageTextures`, par teinte et saturation sur la texture Ranger). **Liseré** cyan `#4cc9f0` : bord (3 px à 1024) des zones de tissu du dépliage = bords de la capuche, du gilet, de la ceinture et quelques coutures ; peint en cyan dans `Mage.jpg` et seul allumé dans `Mage_Emissive.png` (`emissiveFactor` 1). Femme : la capuche du pack est faite pour elle (aperçu du pack), silhouette plus fine qui lit « lanceur de sorts » ; `Hair_Long` noir dépasse de la capuche et encadre le visage. **Pas de cape** : la version Standard du pack de tenues n'a que Ranger et Peasant, aucune cape ni manteau long. Bâton : objet `items/baton-mage.glb` (« Bâton de mage »), affiché seulement s'il est équipé (voir `carte.md`, objets portés).
 
 ### Vérification
 
@@ -424,6 +424,50 @@ Le script vide et réécrit `public/characters/`, vérifie le contrat (ci-dessou
 
 Ajouter une entrée à `CHARS` (sexe `h`/`f`, tenue `Ranger`/`Peasant`/`Mage`, pièces du même sexe, cheveux du même sexe : `Hair_Buzzed`, `Hair_SimpleParted`, `Hair_Beard` homme ; `Hair_Long`, `Hair_Buns`, `Hair_BuzzedFemale` femme), relancer le script, regarder le rendu `--shot`.
 
+## Objets 3D (`public/items/`)
+
+Armes et bouclier tenus en main par les pions 3D (référencés par `src/game/items.ts`). Un `.glb` autonome par objet (textures embarquées), noms fixes.
+
+| Fichier | Source | Taille | Triangles | Dimensions X × Y × Z (m) | Matériaux |
+|---|---|---|---|---|---|
+| `epee.glb` | Quaternius Fantasy Props MegaKit, `Sword_Bronze` × 0,8, tournée de 90° autour de Y, lame recolorée acier (couleurs par sommet), poignée de cuir gardée | 139,6 Ko | 1 540 | 0,05 × 0,91 × 0,21 | 1 (trim `Props` : couleur 512, normale et ORM 256) |
+| `dague.glb` | faite en code (`dagger`) : lame à section losange, garde ronde en fer, poignée de cuir à bourrelets, pommeau | 29,9 Ko | 968 | 0,03 × 0,35 × 0,09 | 2 (métal, cuir), couleurs par sommet |
+| `baton-mage.glb` | copie exacte de l'ancien `makeStaff` (bâton fait en code dans `src/ui/pawns.ts`, retiré), fait en code (`staff`) | 6,4 Ko | 78 | 0,11 × 2,00 × 0,11 | 3 (bois, métal, cristal émissif) |
+| `arc.glb` | fait en code (`bow`) : arc droit bandé, branches d'if qui s'affinent, poignée de cuir, embouts de corne, corde | 21,8 Ko | 1 050 | 0,03 × 1,30 × 0,15 | 1, couleurs par sommet |
+| `bouclier.glb` | Quaternius Fantasy Props MegaKit, `Shield_Wooden` × 0,9 | 137,2 Ko | 1 404 | 0,55 × 0,56 × 0,16 | 3 (trims `Furniture` 512, `Metal` 256, `Props` 128) |
+
+Licence : Fantasy Props MegaKit, version Standard, **CC0**, copiée dans `public/items/License-Quaternius-Fantasy-Props-MegaKit.txt`. Dague, arc et bâton : faits ici, sans source.
+
+**`public/items/` est généré** : ne pas l'éditer. Relancer `node scripts/items.mjs <kit> <outils>` :
+- `<kit>` = Fantasy Props MegaKit dézippé (contient `Exports/glTF/` et `License_Standard.txt`), le même que `quaternius/props/` du médiéval ;
+- `<outils>` = dossier hors du dépôt où `sharp` est installé (comme pour le médiéval).
+
+Le script vide et réécrit `public/items/`, vérifie la convention (ci-dessous) et affiche chaque objet avec sa taille, ses triangles, sa boîte et la coupe à y = 0. Déterministe : deux exécutions donnent les mêmes octets (vérifié par empreintes SHA-256).
+
+### Convention (pour le code qui accroche les objets)
+
+Identique pour tous les objets : un seul réglage d'accroche par main, aucun par objet.
+- **Unités** : 1 unité = 1 m, taille réelle.
+- **Origine** = centre du poing fermé (milieu de la poignée).
+- **Axe principal** le long de +Y local, pointe / haut vers +Y. Épée et dague : lame vers +Y, pommeau vers −Y. Bâton : cristal vers +Y, prise à 0,85 m du bas de la hampe (comme l'ancien `makeStaff`, sabot compris : 0,92 m sous la main, 1,09 m au-dessus). Arc : prise au milieu.
+- **Lames** : plat de la lame dans le plan YZ, tranchants vers ±Z, épaisseur en X. La garde est donc le long de Z.
+- **Arc** : corps dans le plan YZ, dos (face extérieure) vers +Z, branches qui reculent vers −Z, corde côté −Z (z ≈ −0,13 m) ; largeur des branches en X.
+- **Bouclier** : origine au milieu de la sangle de prise (verticale, le long de Y), face extérieure (umbo) vers +Z, haut vers +Y ; planche de z ≈ 0,02 à 0,16 m.
+- **Structure** : un seul nœud (racine de la scène) nommé comme le fichier (`epee`, `dague`, `baton-mage`, `arc`, `bouclier`), qui porte le maillage ; une primitive par matériau ; ni lumière, ni caméra, ni animation.
+- **Matériaux** : PBR simples. Trims du kit : `metallicFactor` 1, le métal vient du canal B de l'ORM (acier, cerclage, clous ; bois et cuir à 0), ORM aussi en occlusion, double face. Faits en code : couleurs par sommet (`COLOR_0`) et facteurs.
+- **Cristal du bâton** : `emissiveFactor` `#12a6ff` × 1,3 via `KHR_materials_emissive_strength` (lu par le `GLTFLoader` de three). Le halo de l'ancien `makeStaff` n'est pas repris ; la pulsation est faite au rendu (`GLOWS`, `src/ui/pawns.ts`).
+- **Repère pour accrocher** (rappel du contrat des personnages) : dans `hand_r` au repos, +Y = vers les doigts, +X = dos de la main, +Z = vers l'avant ; un objet tenu au poing a son +Y le long de ±Z de la main. `grip` (`src/ui/pawns.ts`) place le point de prise à (∓0,035 ; 0,08 ; 0) dans la main, avec une pose par os (`GRIP`, voir `carte.md`).
+
+### Contrôles du script (`check`)
+
+Chaque `.glb` est relu par le `GLTFLoader` de three dans Node (images retirées) : un seul nœud racine au nom du fichier, aucun clip, caméra ni lumière, ≤ 150 Ko, origine dans la boîte. Objets longs : longueur en Y dans la plage attendue (épée 0,85–0,95, dague 0,33–0,38, bâton 1,95–2,05, arc 1,25–1,35), largeur X < 12 cm, pointe vers +Y ; coupe par le plan y = 0 (à moins de 6 cm de l'axe, la corde est ignorée) ≤ 5 cm et centrée à 5 mm près (l'origine est bien dans une poignée). Bouclier : Ø 0,55 m ± 2 cm, face vers +Z. Rendu vérifié à l'œil (Chrome headless, trois vues par objet) : plats des lames dans YZ, corde côté −Z, umbo vers +Z, sangle derrière.
+
+### Armure (`armure-cuir.glb`) : non faite
+
+Demandée comme tenue complète de rechange (un `SkinnedMesh` `tenue` sur le squelette de 65 os des personnages, ≤ 300 Ko). Pas faisable proprement avec les pièces disponibles :
+- **Poids** : tenue Ranger seule (corps, bras, jambes, bottes, épaulière, sans peau) 19 300 triangles / 18 400 sommets homme, 23 000 / 22 400 femme, soit ~0,8 et ~0,95 Mo à l'encodage des personnages (les bottes font la moitié). Peasant homme : 9 000 / 6 400, ~0,28 Mo sans texture, mais une tenue de paysan recolorée ne lit pas « armure ». Il faudrait décimer (aucun outil installé, rien à télécharger).
+- **Mains et peau** : la tenue ne remplace que la primitive de tenue du personnage, or `paysan-f` a ses mains dans la matière de tenue (elles disparaîtraient) et `paysan-h` a les avant-bras nus dans la primitive de peau (ils traverseraient les manches). Il faudrait séparer mains et avant-bras du personnage (une primitive à part) dans `scripts/characters.mjs`.
+
 ## Sprites 2D (`npm run sprites`)
 
 Vue 2D des cartes en tuiles (`Map2D`, voir `carte.md` « Cartes en tuiles en 2D ») : une image vue de dessus par entrée de `TILES`, `public/sprites/<id>.webp`. **`public/sprites/` est généré** : ne pas l'éditer, relancer `npm run sprites` (= `node scripts/sprites.mjs`) après tout ajout ou changement de modèle dans `public/kenney/`, `public/medieval/`, `public/nature/` ou `TILES`. Aucune dépendance en plus : vite (du projet) et Chrome du système.
@@ -432,3 +476,47 @@ Vue 2D des cartes en tuiles (`Map2D`, voir `carte.md` « Cartes en tuiles en 2D 
 - `scripts/sprites-page.js` (hors bundle de l'app, importe `TILES` et `SPRITE_PX` / `SPRITE_PAD` de `src/ui/tiles2d.ts`) : three, `OrthographicCamera` strictement de dessus (nord en haut, est à droite), `SPRITE_PX` (64) px par case, rendu ×2 puis réduit (bords nets). Sol : 64 × 64 opaque (fond `#2b2721` si le modèle ne couvre pas la case). Objet : (w + 2 × marge) × (d + 2 × marge) cases à rot 0 (marge = `pad` du modèle, sinon 1,25), fond transparent, toits gardés. Lumière fixe : ambiante 0,3, `RoomEnvironment` 0,3 (sans lui le métal PBR rend noir), soleil `#ffe9d0` × 1,7 venant du nord-ouest ; tone mapping ACES. Puis, sur les pixels : murs (`cover: 'total'`, portes, arches) dont le dessus ouvert donne deux traits → trous de ≤ 0,35 case bouchés ligne puis colonne avec la couleur des bords assombrie ; étalonnage terne de la 3D (saturation 0,65 vers le gris chaud `(1,06 ; 1 ; 0,88)`, comme `shadePatch`). WebP qualité 0,86.
 - Déterministe : même ordre, même lumière, rendu logiciel, aucun aléa ; relancer donne les mêmes fichiers.
 - Taille : 212 sprites, ~493 Kio (budget 3 Mo). Deux exécutions vérifiées identiques octet pour octet.
+
+## Poids des assets
+
+Budget vérifié par `src/data/budget.test.ts`, lancé par `npm test` (vitest, sans dépendance : lecture des en-têtes en Node).
+
+### État des lieux (décembre 2026)
+
+| Dossier de `public/` | Taille totale | .glb | Plus gros .glb |
+|---|---|---|---|
+| `medieval/` | 8,5 Mio | 74 | `maison-etage.glb` 432 Kio |
+| `characters/` | 5,5 Mio | 6 | `rodeur-f.glb` 1 312 Kio |
+| `nature/` | 4,0 Mio | 47 | `arbre-tordu-2.glb` 551 Kio |
+| `kenney/` (6 kits) | 2,8 Mio | 91 | `modular-dungeon-kit/room-small.glb` 403 Kio |
+| `sprites/` | 0,5 Mio | 0 (212 .webp) | — |
+| `sounds/` | 0,4 Mio | 0 | — |
+| **Total** | **21,8 Mio** | **218** (17,1 Mio de .glb) | |
+
+Textures séparées (.jpg/.png hors sprites) : ~3,8 Mio, toutes ≤ 1024 px. Aucune image n'est embarquée dans les .glb (elles pointent toutes vers des fichiers `textures/` partagés). Aucun `.zip` dans `public/` (le test échoue s'il en apparaît un : tout ce qui est dans `public/` est copié tel quel dans `dist/` et servi).
+
+### Budgets
+
+| Quoi | Budget |
+|---|---|
+| `public/items/` objet, arme | 150 Kio par .glb |
+| `public/items/armure-*` | 300 Kio par .glb |
+| `public/monsters/` | 1 Mio par .glb |
+| `public/characters/` | 1,5 Mio par .glb |
+| Décor : `medieval/`, `kenney/`, `nature/` et tout autre dossier | 500 Kio par .glb |
+| Toute texture (.png/.jpg/.webp/.ktx2 de `public/`, et image embarquée dans un .glb) | 1024 px de côté max |
+
+Le poids d'un .glb est la taille du fichier : les textures partagées (fichiers à part) ne comptent pas dedans, elles sont vérifiées comme fichiers. Les sprites 2D (`public/sprites/`) sont des images séparées (une par tuile, pas un atlas) : ils suivent la règle des 1024 px comme les autres textures (le plus grand fait 614 px).
+
+### Comment marche le test
+
+- Parcourt tout `public/` (un dossier absent, comme `items/` ou `monsters/` tant qu'ils n'existent pas, ne gêne pas).
+- `glbBudget(chemin)` donne le budget selon le dossier ; `imageSize(octets)` lit largeur × hauteur dans l'en-tête PNG, JPEG (marqueur SOF), WebP (VP8 / VP8L / VP8X) ou KTX2 ; `glbImages(octets)` lit le chunk JSON du .glb et, pour chaque image en `bufferView` (ou `data:`), mesure l'image dans le chunk BIN. Un format d'image non reconnu fait aussi échouer.
+- `EXCEPTIONS` (en tête du test) : fichier → poids (`octets`) ou côté (`px`) toléré + raison. Un fichier listé passe jusqu'à cette valeur et échoue s'il grossit ; tout nouveau dépassement échoue.
+- Exception actuelle : `nature/arbre-tordu-2.glb`, 563 892 octets (551 Kio > 500 Kio) : modèle Quaternius brut, ~31 000 sommets non compressés.
+
+### Pour plus tard (non appliqué : demande des dépendances)
+
+- **Compression de géométrie** avec `gltf-transform` (`@gltf-transform/cli`, hors bundle) : `meshopt` (+ quantification) divise en général les .glb par 3 à 5 (17 Mio → ~4-5 Mio), décodeur léger (`MeshoptDecoder` de three, ~20 Ko) et rapide, compatible animations (bon choix pour `characters/`). `Draco` compresse un peu plus la géométrie statique (÷ 5 à 10) mais décodeur WASM ~300 Ko et décodage plus lent ; ne compresse pas les animations.
+- **Textures KTX2/Basis** (`gltf-transform uastc`/`etc1s` ou `toktx`) : sur disque, à peu près le même poids que les JPEG actuels (ETC1S un peu moins, UASTC plus) ; le gain est en **mémoire GPU** et au chargement : une 1024² RGBA décompressée occupe ~5,3 Mo avec mipmaps, en KTX2 ~0,7 à 1,4 Mo (÷ 4 à 8), sans décodage JPEG sur le fil principal. Demande `KTX2Loader` + transcodeur Basis (~500 Ko WASM).
+- Après compression, abaisser les budgets ci-dessus en conséquence.

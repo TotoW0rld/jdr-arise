@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { blockedCells, cleanObjects, cleanZones, fitSize, initialState, objectCells, reduce, viewFor, type Action } from './reducer'
-import { gainXp, importCharacter, maxHp, maxMp, maxPm, newCharacter, rollDice, unlockedSkills } from './rules'
+import { gainXp, importCharacter, maxHp, maxMp, maxPm, newCharacter, rollDice, sanitizeItem, unlockedSkills } from './rules'
+import { ITEM_PRESETS } from './items'
 import { TILE } from './tiles'
 import { checkPath, findPath, pathCost, reachable } from './path'
 import { CLASSES, type GameState, type MapDef, type MoveMode, type Token } from './types'
@@ -634,12 +635,25 @@ test('fx : sort, attaque avec ou sans arme, coup reçu, objet, attaque de monstr
   const fxOf = (st: GameState, n = 1) => st.log.slice(-n).map(l => l.fx)
   expect(fxOf(run(s, 'p1', { type: 'useSkill', skillId: 'h1' }))).toEqual([[{ tokenId: pj, fx: 'spell' }]]) // soin sur soi, PV pleins : seule l'entrée du sort
   expect(fxOf(run(s, 'p1', { type: 'useSkill', skillId: null, targetId: gob }), 2)).toEqual([[{ tokenId: pj, fx: 'punch' }], [{ tokenId: gob, fx: 'hit' }]])
+  const shield = run(s, 'host', { type: 'giveItem', playerId: 'p1', item: { name: 'Pavois', model: 'bouclier' }, equip: true })
+  expect(fxOf(run(shield, 'p1', { type: 'useSkill', skillId: null, targetId: gob }), 2)[0]).toEqual([{ tokenId: pj, fx: 'punch' }]) // bouclier seul
+  const sword = run(shield, 'host', { type: 'giveItem', playerId: 'p1', item: { name: 'Lame', model: 'epee' }, equip: true })
+  expect(fxOf(run(sword, 'p1', { type: 'useSkill', skillId: null, targetId: gob }), 2)[0]).toEqual([{ tokenId: pj, fx: 'attack' }]) // épée + bouclier
   s = run(s, 'host', { type: 'giveItem', playerId: 'p1', item: { name: 'Épée', slot: 'mainD' }, equip: true }, { type: 'giveItem', playerId: 'p1', item: { name: 'Potion', hp: '1' } })
-  expect(fxOf(run(s, 'p1', { type: 'useSkill', skillId: null, targetId: gob }), 2)[0]).toEqual([{ tokenId: pj, fx: 'attack' }])
+  expect(fxOf(run(s, 'p1', { type: 'useSkill', skillId: null, targetId: gob }), 2)[0]).toEqual([{ tokenId: pj, fx: 'attack' }]) // objet sans modèle en main
   expect(fxOf(run(s, 'host', { type: 'monsterAttack', tokenId: gob, targetId: pj }), 2)).toEqual([[{ tokenId: gob, fx: 'attack' }], [{ tokenId: pj, fx: 'hit' }]])
   expect(fxOf(run(s, 'host', { type: 'applyHp', tokenId: gob, delta: -3 }))).toEqual([[{ tokenId: gob, fx: 'hit' }]])
   s = run(s, 'host', { type: 'applyHp', tokenId: gob, delta: -3 })
   expect(fxOf(run(s, 'host', { type: 'applyHp', tokenId: gob, delta: 3 }))).toEqual([undefined]) // soin : pas de fx
   expect(fxOf(run(s, 'p1', { type: 'useItem', itemId: s.players.p1.character!.inventory[0].id }))).toEqual([[{ tokenId: pj, fx: 'interact' }]])
   expect(fxOf(run(s, 'host', { type: 'roll', sides: 20, count: 1, mod: 0, hidden: true }))).toEqual([undefined])
+})
+
+test('Item.model : gardé si connu, impose le slot du catalogue, retiré sinon', () => {
+  expect(sanitizeItem({ name: 'Épée', model: 'epee', slot: 'casque' })).toMatchObject({ model: 'epee', slot: 'mainD' })
+  expect(sanitizeItem({ name: 'Truc', model: 'toString', slot: 'bague' })).not.toHaveProperty('model')
+  expect(sanitizeItem({ name: 'Truc', model: 'toString', slot: 'bague' })?.slot).toBe('bague')
+  for (const p of ITEM_PRESETS) expect(sanitizeItem(p)).toMatchObject(p)
+  const c = importCharacter({ classId: Object.keys(CLASSES)[0], equipment: { mainG: { name: 'Épée', model: 'epee' }, mainD: { name: 'Dague', model: 'dague' } } })
+  expect([c.equipment.mainD?.model, c.equipment.mainG, c.inventory.map(i => i.model)]).toEqual(['dague', undefined, ['epee']])
 })

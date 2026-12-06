@@ -7,6 +7,7 @@ import { sampleAlley } from '../game/sampleAlley'
 import { sampleBigVillage } from '../game/sampleBigVillage'
 import { TILE, TILES, type TileCat, type TileDef } from '../game/tiles'
 import { mapZones } from '../game/vision'
+import { ITEM_MODELS, ITEM_PRESETS, itemModel, type ItemModelId } from '../game/items'
 import { PROPS, SLOTS, VISION, type GameState, type MapMode, type MapProp, type Player, type PropKind, type Slot, type Vision } from '../game/types'
 import { addAsset, currentSave, dispatch, useSession } from '../net/session'
 import { detectFromImage, gridFromName } from './autoDecor'
@@ -316,10 +317,11 @@ const ZONE_STATES: [boolean | null, string][] = [[true, 'Ouverte'], [false, 'Fer
 function Tresors({ players }: { players: Player[] }) {
   const withSheet = players.filter(p => p.character)
   const [to, setTo] = useState('')
-  const [item, setItem] = useState({ name: '', desc: '', slot: '' as Slot | '', hp: '', mp: '', qty: 1 })
+  const [item, setItem] = useState({ name: '', desc: '', slot: '' as Slot | '', model: '' as ItemModelId | '', hp: '', mp: '', qty: 1 })
   const [equip, setEquip] = useState(false)
   const [xp, setXp] = useState(100)
   const target = withSheet.find(p => p.id === to) ?? withSheet[0]
+  const modelDef = itemModel(item.model)
   if (!target) return <p className="text-sm text-dim">Aucun joueur n'a encore de fiche.</p>
   return (
     <div className="space-y-3">
@@ -328,24 +330,44 @@ function Tresors({ players }: { players: Player[] }) {
           {withSheet.map(p => <option key={p.id} value={p.id}>{p.character!.name} ({p.name})</option>)}
         </select>
       </Field>
+      <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={equip} onChange={e => setEquip(e.target.checked)} /> Équiper directement (objets avec emplacement)</label>
+      <div className="border border-line p-2">
+        <div className="label mb-1">Objets prêts (modèle 3D)</div>
+        <div className="flex flex-wrap gap-1">
+          {ITEM_PRESETS.map(p => (
+            <Btn key={p.name} className="py-0! text-sm" title={`Donner ${p.name} à ${target.character!.name}${equip ? ' (équipé)' : ''}`}
+              onClick={() => dispatch({ type: 'giveItem', playerId: target.id, item: p, equip })}>{p.name}</Btn>
+          ))}
+        </div>
+      </div>
       <form className="border border-line p-2 grid grid-cols-3 gap-1.5" onSubmit={e => {
         e.preventDefault()
-        dispatch({ type: 'giveItem', playerId: target.id, item: { ...item, slot: item.slot || undefined }, equip })
+        dispatch({ type: 'giveItem', playerId: target.id, item: { ...item, slot: item.slot || undefined, model: item.model || undefined }, equip })
         setItem({ ...item, name: '', desc: '' })
       }}>
         <div className="label col-span-3">Objet / butin</div>
         <Field label="Nom" className="col-span-3"><input className="input" required value={item.name} maxLength={60} onChange={e => setItem({ ...item, name: e.target.value })} /></Field>
         <Field label="Description" className="col-span-3"><input className="input" value={item.desc} maxLength={200} onChange={e => setItem({ ...item, desc: e.target.value })} /></Field>
-        <Field label="Emplacement" className="col-span-2">
-          <select className="input" value={item.slot} onChange={e => setItem({ ...item, slot: e.target.value as Slot | '' })}>
+        <Field label="Modèle 3D" className="col-span-3">
+          <select className="input" value={item.model} onChange={e => {
+            const model = e.target.value as ItemModelId | ''
+            const def = itemModel(model)
+            setItem({ ...item, model, slot: def?.slot ?? item.slot, name: item.name || (def?.name ?? '') })
+          }}>
+            <option value="">Aucun</option>
+            {(Object.keys(ITEM_MODELS) as ItemModelId[]).map(id => <option key={id} value={id}>{ITEM_MODELS[id].name}</option>)}
+          </select>
+        </Field>
+        <Field label="Emplacement" className="col-span-3">
+          <select className="input" value={modelDef?.slot ?? item.slot} disabled={!!modelDef} aria-describedby={modelDef ? 'slot-model-hint' : undefined} onChange={e => setItem({ ...item, slot: e.target.value as Slot | '' })}>
             <option value="">— aucun (objet) —</option>
             {(Object.keys(SLOTS) as Slot[]).map(s => <option key={s} value={s}>{SLOTS[s]}</option>)}
           </select>
         </Field>
+        {modelDef && <p id="slot-model-hint" className="text-xs text-dim col-span-3 -mt-1">Emplacement imposé par le modèle 3D ({SLOTS[modelDef.slot]}).</p>}
         <Field label="Quantité"><input type="number" min={1} max={999} className="input" value={item.qty} onChange={e => setItem({ ...item, qty: +e.target.value || 1 })} /></Field>
         <Field label="Rend PV"><input className="input" placeholder="2d4" value={item.hp} onChange={e => setItem({ ...item, hp: e.target.value })} /></Field>
         <Field label="Rend MP"><input className="input" placeholder="10" value={item.mp} onChange={e => setItem({ ...item, mp: e.target.value })} /></Field>
-        <label className="flex items-end gap-1.5 text-sm pb-1"><input type="checkbox" checked={equip} disabled={!item.slot} onChange={e => setEquip(e.target.checked)} /> Équiper</label>
         <button className="btn btn-on col-span-3">Donner à {target.character!.name}</button>
       </form>
       <div className="border border-line p-2 flex gap-1.5 items-end">

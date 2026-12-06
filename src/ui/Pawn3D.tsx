@@ -1,15 +1,15 @@
-// Pions 3D : figurines (.glb importés ou personnages prédéfinis `perso:<id>`), animations partagées, bâton du mage,
+// Pions 3D : figurines (.glb importés ou personnages prédéfinis `perso:<id>`), animations partagées, objets portés,
 // mouvement le long des chemins (`Token.walk`, un seul useFrame pour tous les pions) et aperçu du chemin au survol. Voir docs/carte.md.
 import { Html, useGLTF } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { ANIMS_FILE, type CharacterId } from '../game/characters'
 import { reachable } from '../game/path'
 import type { MapDef, MoveMode, Token } from '../game/types'
 import { Guard, shadowDirty } from './Decor3D'
-import { Motion, makeStaff, play, upright, type Clips, type Rig, type Shot } from './pawns'
+import { GLOWS, grip, Motion, play, type Clips, type heldItems, type Rig, type Shot } from './pawns'
 import { PATH_BAD, PATH_COLOR, planPath, type Clip } from './walk'
 
 const ANIMS_URL = import.meta.env.BASE_URL + ANIMS_FILE
@@ -54,13 +54,15 @@ function fits(scene: THREE.Object3D, idle?: THREE.AnimationClip) {
  * pour estomper un mort importé ; un prédéfini mort joue Death01, `Motion.step`). Prédéfini : taille réelle (1 case = 1 m, pieds à 0) ; sinon échelle auto (tient dans 0,85 case, 1,6 de haut
  * au plus), posée au sol et centrée.
  * Animée si ses os correspondent aux clips (`Animate`, chargé à part : sans animations, la figurine reste statique).
+ * `held` : objets portés (prédéfinis seulement), chacun chargé à part (`Held`) : la figurine s'affiche sans attendre ses objets.
  */
-export function Figure({ url, preset, dead, label, id, rigs }: {
+export function Figure({ url, preset, dead, label, id, rigs, held }: {
   url: string; preset: CharacterId | null; dead: boolean; label: (h: number) => ReactNode; id: string; rigs: Map<string, Rig>
+  held: ReturnType<typeof heldItems>
 }) {
   const { scene } = useGLTF(url)
   const fade = dead && !preset // pas de nouveau clone à la mort d'un prédéfini : le mixer garderait sinon l'ancien
-  const [w, o, h, mats, staff] = useMemo(() => {
+  const [w, o, h, mats] = useMemo(() => {
     const o = cloneSkinned(scene)
     const mats: THREE.Material[] = []
     o.traverse(m => {
@@ -83,10 +85,7 @@ export function Figure({ url, preset, dead, label, id, rigs }: {
     w.add(o)
     w.scale.setScalar(k)
     if (!preset) w.position.set(-c.x * k, -box.min.y * k, -c.z * k)
-    const hand = preset === 'mage' ? o.getObjectByName('hand_r') : undefined
-    const staff = hand ? makeStaff() : null
-    if (staff) { hand!.add(staff); upright(staff, w) }
-    return [w, o, size.y * k, mats, staff] as const
+    return [w, o, size.y * k, mats] as const
   }, [scene, fade, preset])
   useLayoutEffect(() => () => mats.forEach(m => m.dispose()), [mats])
   useLayoutEffect(shadowDirty, [w])
@@ -95,14 +94,50 @@ export function Figure({ url, preset, dead, label, id, rigs }: {
       <primitive object={w} />
       <mesh geometry={HIT} scale-y={h} visible={false} />
       {label(h)}
-      <Guard fallback={null}><Animate scene={scene} root={o} body={w} staff={staff} id={id} rigs={rigs} /></Guard>
+      <Guard fallback={null}><Animate scene={scene} root={o} id={id} rigs={rigs} /></Guard>
+      {held.map(it => (
+        <Guard key={it.bone + it.file} fallback={null}>
+          <Suspense fallback={null}><Held url={import.meta.env.BASE_URL + it.file} root={o} bone={it.bone} /></Suspense>
+        </Guard>
+      ))}
     </>
   )
 }
 
-/** Branche le mixer du pion (s'il a les bons os) ; le bâton est redressé dans la pose d'attente. Les clips se chargent à la demande. */
-function Animate({ scene, root, body, staff, id, rigs }: {
-  scene: THREE.Object3D; root: THREE.Object3D; body: THREE.Object3D; staff: THREE.Object3D | null; id: string; rigs: Map<string, Rig>
+/**
+ * Objet porté (`items.ts`) : clone léger du .glb (géométries et matériaux partagés par tous les pions), accroché à l'os `bone` de la
+ * figurine (`grip`). Téléchargé seulement quand un pion affiché le porte ; démonté (déséquipé, pion caché) → retiré de l'os.
+ */
+function Held({ url, root, bone }: { url: string; root: THREE.Object3D; bone: string }) {
+  const { scene } = useGLTF(url)
+  const obj = useMemo(() => {
+    const c = scene.clone()
+    c.traverse(m => {
+      if (!(m instanceof THREE.Mesh)) return
+      m.castShadow = true
+      m.raycast = noRay
+      const mat = m.material
+      if (mat instanceof THREE.MeshStandardMaterial && mat.emissiveIntensity > 0 && mat.emissive.getHex()) {
+        mat.userData.glow ??= mat.emissiveIntensity
+        GLOWS.add(mat)
+      }
+    })
+    return c
+  }, [scene])
+  useLayoutEffect(() => {
+    const b = root.getObjectByName(bone)
+    if (!b) return
+    grip(obj, b, root)
+    b.add(obj)
+    shadowDirty()
+    return () => { b.remove(obj); shadowDirty() }
+  }, [obj, root, bone])
+  return null
+}
+
+/** Branche le mixer du pion (s'il a les bons os). Les clips se chargent à la demande. */
+function Animate({ scene, root, id, rigs }: {
+  scene: THREE.Object3D; root: THREE.Object3D; id: string; rigs: Map<string, Rig>
 }) {
   const { animations } = useGLTF(ANIMS_URL)
   useLayoutEffect(() => {
@@ -110,14 +145,9 @@ function Animate({ scene, root, body, staff, id, rigs }: {
     if (!fits(scene, clips.idle)) return
     const rig: Rig = { mixer: new THREE.AnimationMixer(root), clips, cur: null, act: null, shots: [], shotEnd: 0, dead: null }
     play(rig, 'idle')
-    if (staff) {
-      rig.act!.time = 0
-      rig.mixer.update(0)
-      upright(staff, body)
-    }
     rigs.set(id, rig)
     return () => { rig.mixer.stopAllAction(); rig.mixer.uncacheRoot(root); if (rigs.get(id) === rig) rigs.delete(id) }
-  }, [animations, scene, root, body, staff, id, rigs])
+  }, [animations, scene, root, id, rigs])
   return null
 }
 
