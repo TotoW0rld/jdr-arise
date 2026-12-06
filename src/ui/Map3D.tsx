@@ -1,17 +1,19 @@
 import { OrbitControls, useGLTF } from '@react-three/drei'
-import { Canvas } from '@react-three/fiber'
-import { Component, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Canvas, useThree } from '@react-three/fiber'
+import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { activeMap, activeTokenId } from '../game/reducer'
-import { VISION } from '../game/types'
+import { TILE } from '../game/tiles'
+import { VISION, type MapObject } from '../game/types'
 import { isVisible, lightSources } from '../game/vision'
 import { dispatch } from '../net/session'
-import { Props3D } from './Decor3D'
-import { TURN_COLOR, brushAction, brushCells, shadeCanvas, shownProps, tokenLook, type MapProps } from './map'
+import { Guard, Props3D } from './Decor3D'
+import { SHADE_K, TURN_COLOR, brushAction, brushCells, isBrush, objectFits, shadeCanvas, shownObjects, shownProps, tokenLook, type MapProps } from './map'
+import { Tiles3D, footprint } from './Tiles3D'
 
 // Étiquette nom + jauge de PV : un sprite, toujours face caméra et lisible dans le noir (matériau non éclairé).
-function Label({ name, ratio, bar, color, y }: { name: string; ratio: number; bar: string; color: string; y: number }) {
+function Label({ name, ratio, bar, color, y, z = 0 }: { name: string; ratio: number; bar: string; color: string; y: number; z?: number }) {
   const texture = useMemo(() => {
     const cv = document.createElement('canvas')
     cv.width = 256; cv.height = 64
@@ -30,17 +32,10 @@ function Label({ name, ratio, bar, color, y }: { name: string; ratio: number; ba
   }, [name, ratio, bar, color])
   useEffect(() => () => texture.dispose(), [texture])
   return (
-    <sprite position-y={y} scale={[2.8, 0.7, 1]} raycast={() => null}>
+    <sprite position={[0, y, z]} scale={[2.8, 0.7, 1]} raycast={() => null}>
       <spriteMaterial map={texture} transparent depthTest={false} />
     </sprite>
   )
-}
-
-// Figurine .glb : erreur de chargement → on affiche le repli (cylindre), jamais de plantage de la carte.
-class Guard extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false }
-  static getDerivedStateFromError() { return { failed: true } }
-  render() { return this.state.failed ? this.props.fallback : this.props.children }
 }
 
 /** Figurine clonée pour ce pion, mise à l'échelle (tient dans une case, 1,6 case de haut au plus), posée au sol et centrée. */
@@ -74,14 +69,32 @@ function Figure({ url, dead, label }: { url: string; dead: boolean; label: (h: n
   return <><primitive object={obj} />{label(h)}</>
 }
 
+// Vue 2D d'une carte en tuiles : caméra orthographique au-dessus, carte cadrée entre la barre du haut (56 px) et le HUD (180 px), comme Map2D.
+function FitOrtho({ cols, rows }: { cols: number; rows: number }) {
+  const { camera, size, controls } = useThree()
+  useEffect(() => {
+    const zoom = Math.min(size.width / cols, (size.height - 236) / rows) * 0.95
+    const dz = 62 / zoom // centre de la carte remonté de (180 − 56) / 2 px
+    camera.zoom = zoom
+    camera.position.set(0, 100, dz + 0.001) // léger décalage vers le sud : le nord reste en haut de l'écran
+    camera.updateProjectionMatrix()
+    const c = controls as unknown as { target: THREE.Vector3; update: () => void } | null
+    c?.target.set(0, 0, dz)
+    c?.update()
+  }, [cols, rows, controls]) // recadre au changement de carte, pas au redimensionnement
+  return null
+}
+
 // 1 case = 1 unité ; la case (x, y) a son centre en (x + .5, 0, y + .5) dans le groupe carte.
-export function Map3D({ state, assets, me, selected, select, tool, onCell }: MapProps) {
+// ortho : même scène vue du dessus (vue 2D des cartes en tuiles) ; seuls la caméra et les contrôles changent.
+export function Map3D({ state, assets, me, selected, select, tool, onCell, ortho = false }: MapProps) {
   const map = activeMap(state)
   const isMj = me.role === 'mj'
   const tokens = state.tokens.filter(t => t.mapId === map.id)
   const shown = tokens.filter(t => isMj || t.playerId || isVisible(map, tokens, t.x, t.y))
   const active = activeTokenId(state)
-  const src = map.imageId ? assets[map.imageId] : undefined
+  const tuiles = map.mode === 'tuiles' // sol et objets du catalogue, l'image est ignorée
+  const src = map.imageId && !tuiles ? assets[map.imageId] : undefined
   const ambient = Math.max(VISION[map.vision].ambient, isMj ? 0.45 : 0)
   const scene = map.mode === 'scene' // l'image devient une toile de fond verticale derrière un sol neutre
   const [aspect, setAspect] = useState(1.5) // largeur / hauteur de l'image, connue au chargement
@@ -110,8 +123,6 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
     if (!cv) return null
     const t = new THREE.CanvasTexture(cv)
     t.colorSpace = THREE.SRGBColorSpace // + toneMapped={false} : même teinte que le fond, comme en 2D
-    t.repeat.set(1 - 2 / cv.width, 1 - 2 / cv.height) // recadre la marge d'un échantillon
-    t.offset.set(1 / cv.width, 1 / cv.height)
     return t
   }, [map, state.tokens, isMj])
   useEffect(() => () => fog?.dispose(), [fog])
@@ -120,7 +131,17 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
   const movable = tokens.find(t => t.id === selected && (isMj || t.playerId === me.id))
   // glisser un token : aperçu local, un seul moveToken au relâchement
   const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null)
-  const [paint, setPaint] = useState<Set<number> | null>(null) // pinceau décor : cases déjà peintes pendant ce glisser
+  const [paint, setPaint] = useState<Set<number> | null>(null) // pinceau : cases déjà peintes pendant ce glisser
+  const brushing = isMj && isBrush(tool)
+  const placing = isMj && (tool.kind === 'object' || tool.kind === 'objectErase') // clic = pose / gomme : pas de rotation de caméra
+  const [hover, setHover] = useState<{ x: number; y: number } | null>(null) // case sous le pointeur (fantôme de pose)
+  // objet que l'outil poserait sous le pointeur : la case pointée est au centre de l'empreinte
+  const toPlace = (c: { x: number; y: number }): MapObject | null => {
+    if (tool.kind !== 'object' || !TILE[tool.id]) return null
+    const [w, d] = footprint(tool)
+    return { x: c.x - Math.floor((w - 1) / 2), y: c.y - Math.floor((d - 1) / 2), id: tool.id, rot: tool.rot }
+  }
+  const ghost = isMj && hover ? toPlace(hover) : null
   const brush = (c: { x: number; y: number } | null, big: boolean, seen: Set<number>) => {
     const a = c && brushAction(tool, brushCells(map, c.x, c.y, big, seen))
     if (a) dispatch(a)
@@ -135,33 +156,51 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
 
   return (
     <div className="absolute inset-0" aria-label={`Carte ${map.name}, vue 3D`}>
-      <Canvas key={`${map.id}:${scene}`} shadows camera={{ position: scene ? [0, span * 0.4, map.rows / 2 + span * 0.6] : [0, span * 0.75, span * 0.7], fov: 45, far: 500 }}
+      <Canvas key={`${map.id}:${scene}:${ortho}`} shadows orthographic={ortho}
+        camera={ortho ? { position: [0, 100, 0.001], zoom: 30, near: 0.1, far: 500 }
+          : { position: scene ? [0, span * 0.4, map.rows / 2 + span * 0.6] : [0, span * 0.75, span * 0.7], fov: 45, far: 500 }}
         onPointerMissed={() => select(null)}>
         <color attach="background" args={['#05070b']} />
-        <ambientLight intensity={ambient * 1.6} />
+        {/* modèles Kenney (couleurs claires) : moins de lumière que l'image d'une carte, sinon tout est délavé */}
+        <ambientLight intensity={ambient * (tuiles ? 0.7 : 1.6)} />
         {/* ombres : une seule lumière portée, carte de 1024² cadrée sur la carte */}
-        <directionalLight position={[span, span * 2, span]} intensity={ambient * 1.4} castShadow shadow-mapSize={[1024, 1024]} shadow-bias={-0.0005}
+        <directionalLight position={[span, span * 2, span]} intensity={ambient * (tuiles ? 1.6 : 1.4)} castShadow shadow-mapSize={[1024, 1024]} shadow-bias={-0.0005}
           shadow-camera-left={-span} shadow-camera-right={span} shadow-camera-top={span} shadow-camera-bottom={-span} shadow-camera-far={span * 5} />
-        {scene
+        {ortho
+          // vue de dessus : pas de rotation, glisser le fond = déplacer, molette = zoom vers le pointeur
+          ? <OrbitControls makeDefault enabled={!drag && !paint} enableRotate={false} screenSpacePanning zoomToCursor minZoom={4} maxZoom={200}
+              mouseButtons={{ LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }} touches={{ ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN }} />
+          : scene
           // scène : caméra tenue face au décor (azimut, inclinaison et distance bornés, pas de panoramique)
           ? <OrbitControls makeDefault enabled={!drag && !paint} enablePan={false} minAzimuthAngle={-Math.PI / 4} maxAzimuthAngle={Math.PI / 4}
               minPolarAngle={Math.PI / 5} maxPolarAngle={Math.PI / 2.15} minDistance={3} maxDistance={span * 1.6} />
-          : <OrbitControls makeDefault enabled={!drag && !paint} maxPolarAngle={Math.PI / 2.2} minDistance={3} maxDistance={span * 2.5} />}
+          : <OrbitControls makeDefault enabled={!drag && !paint} enableRotate={!placing} maxPolarAngle={Math.PI / 2.2} minDistance={3} maxDistance={span * 2.5} />}
+        {ortho && <FitOrtho cols={map.cols} rows={map.rows} />}
         <group position={[-map.cols / 2, 0, -map.rows / 2]}>
-          <mesh rotation-x={-Math.PI / 2} position={[map.cols / 2, 0, map.rows / 2]} receiveShadow
+          {/* sol de base (reçoit tous les clics) ; en tuiles, sous l'eau du nature-kit (−0,05) et visible là où aucune tuile n'est peinte */}
+          <mesh rotation-x={-Math.PI / 2} position={[map.cols / 2, tuiles ? -0.1 : 0, map.rows / 2]} receiveShadow
             onPointerDown={e => {
-              if (!isMj || tool.kind !== 'prop') return
+              if (!brushing) return
               e.stopPropagation()
               const seen = new Set<number>()
               setPaint(seen)
               brush(cellOf(e.ray), e.nativeEvent.shiftKey, seen)
             }}
+            onPointerMove={e => {
+              if (tool.kind !== 'object') return
+              const c = cellOf(e.ray)
+              if (c?.x !== hover?.x || c?.y !== hover?.y) setHover(c)
+            }}
+            onPointerOut={() => setHover(null)}
             onClick={e => {
               e.stopPropagation()
-              const x = Math.floor(e.point.x + map.cols / 2), y = Math.floor(e.point.z + map.rows / 2)
-              if (x < 0 || y < 0 || x >= map.cols || y >= map.rows || tool.kind === 'prop') return
-              if (isMj && (tool.kind === 'light' || tool.kind === 'monster')) onCell(x, y)
-              else if (movable && e.delta < 4) dispatch({ type: 'moveToken', tokenId: movable.id, x, y }) // clic franc, pas une rotation de caméra
+              const c = cellOf(e.ray)
+              if (!c || brushing || e.delta >= 4) return // clic franc seulement, pas un glisser de caméra
+              const o = isMj && toPlace(c)
+              if (o) dispatch({ type: 'placeObject', ...o })
+              else if (isMj && tool.kind === 'objectErase') dispatch({ type: 'removeObject', x: c.x, y: c.y })
+              else if (isMj && (tool.kind === 'light' || tool.kind === 'monster')) onCell(c.x, c.y)
+              else if (movable) dispatch({ type: 'moveToken', tokenId: movable.id, x: c.x, y: c.y })
             }}>
             <planeGeometry args={[map.cols, map.rows]} />
             <meshStandardMaterial map={scene ? null : texture} color={texture && !scene ? '#ffffff' : scene ? '#1a1f29' : '#263043'} roughness={1} />
@@ -173,20 +212,26 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
               <meshStandardMaterial map={texture} roughness={1} />
             </mesh>
           )}
-          <lineSegments geometry={grid} position-y={0.01}>
-            <lineBasicMaterial color="#ffffff" transparent opacity={scene ? 0.04 : 0.1} />
+          {tuiles && (
+            <Tiles3D tiles={map.tiles ?? []} cols={map.cols} objects={shownObjects(map, tokens, isMj)} pawns={shown.map(t => (drag?.id === t.id ? drag : t))}
+              ghost={ghost && { ...ghost, ok: objectFits(map, ghost) }} />
+          )}
+          {/* grille au-dessus des tuiles (plancher : 0,06), discrète en 3D */}
+          <lineSegments geometry={grid} position-y={tuiles ? 0.07 : 0.01} raycast={() => null}>
+            <lineBasicMaterial color="#ffffff" transparent opacity={scene ? 0.04 : tuiles ? (ortho ? 0.14 : 0.06) : 0.1} />
           </lineSegments>
           <Props3D props={shownProps(map, tokens, isMj)} pawns={shown.map(t => (drag?.id === t.id ? drag : t))} />
           {fog && (
-            <mesh rotation-x={-Math.PI / 2} position={[map.cols / 2, 0.03, map.rows / 2]} raycast={() => null}>
-              <planeGeometry args={[map.cols, map.rows]} />
+            <mesh rotation-x={-Math.PI / 2} position={[map.cols / 2, tuiles ? 0.08 : 0.03, map.rows / 2]} raycast={() => null}>
+              {/* plan agrandi de la marge du masque (1 échantillon = 1/SHADE_K case de chaque côté, opaque) : le bord de la carte ne fuit pas */}
+              <planeGeometry args={[map.cols + 2 / SHADE_K, map.rows + 2 / SHADE_K]} />
               <meshBasicMaterial map={fog} transparent depthWrite={false} toneMapped={false} />
             </mesh>
           )}
 
           {map.vision !== 'jour' && lightSources(map, tokens).map((l, i) => (
-            <pointLight key={i} position={[l.x + 0.5, 1.4, l.y + 0.5]} color={l.radius > VISION[map.vision].radius ? '#ffb46b' : '#cfd8ff'}
-              intensity={4 + l.radius * 3} distance={l.radius * 1.8 + 1} decay={1.1} />
+            <pointLight key={i} position={[l.x + 0.5, 1.4, l.y + 0.5]} color={l.radius !== VISION[map.vision].radius ? '#ffb46b' : '#cfd8ff'}
+              intensity={(4 + l.radius * 3) * (tuiles ? 0.3 : 1)} distance={l.radius * 1.8 + 1} decay={1.1} />
           ))}
           {map.lights.filter(l => isMj || isVisible(map, tokens, l.x, l.y)).map((l, i) => (
             <mesh key={i} position={[l.x + 0.5, 0.35, l.y + 0.5]}>
@@ -218,7 +263,8 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
             const look = tokenLook(state, t)
             const h = t.monster ? 0.7 : 0.95
             const at = drag?.id === t.id ? drag : t
-            const label = (y: number) => <Label name={look.name} ratio={look.ratio} bar={look.bar} color={t.id === active ? TURN_COLOR : '#e8edf4'} y={y + 0.45} />
+            // vue de dessus : étiquette sous le pion (comme en 2D), pas posée dessus
+            const label = (y: number) => <Label name={look.name} ratio={look.ratio} bar={look.bar} color={t.id === active ? TURN_COLOR : '#e8edf4'} y={y + 0.45} z={ortho ? 0.75 : 0} />
             const pawn = (
               <>
                 <mesh position-y={h / 2} castShadow>
@@ -242,7 +288,7 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
                   : pawn}
                 {t.id === active && (
                   <>
-                    <mesh rotation-x={-Math.PI / 2} position-y={0.04}>
+                    <mesh rotation-x={-Math.PI / 2} position-y={0.1}>
                       <ringGeometry args={[0.46, 0.58, 40]} />
                       <meshBasicMaterial color={TURN_COLOR} />
                     </mesh>
@@ -250,7 +296,7 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell }: Map
                   </>
                 )}
                 {t.id === selected && (
-                  <mesh rotation-x={-Math.PI / 2} position-y={0.05}>
+                  <mesh rotation-x={-Math.PI / 2} position-y={0.11}>
                     <ringGeometry args={[0.62, 0.66, 40]} />
                     <meshBasicMaterial color="#ffffff" />
                   </mesh>

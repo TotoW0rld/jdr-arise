@@ -4,8 +4,9 @@ import {
 } from './rules'
 import {
   ATTRS, CLASSES, PROPS, TORCH_RADIUS, VISION, type Attr, type Character, type GameState, type Item, type LogEntry, type MapDef,
-  type MapMode, type MapProp, type PropKind, type Role, type Slot, type Step, type Token, type Vision,
+  type MapMode, type MapObject, type MapProp, type PropKind, type Role, type Slot, type Step, type Token, type Vision,
 } from './types'
+import { TILE, type TileDef } from './tiles'
 import { newRevealed } from './vision'
 
 export type Action =
@@ -40,7 +41,7 @@ export type Action =
   | { type: 'allowSubclass'; playerId: string; allowed: boolean }
   | { type: 'giveItem'; playerId: string; item: unknown; equip?: boolean }
   | { type: 'rest' }
-  | { type: 'addMap'; name: string; imageId: string | null; cols: number; rows: number; mode?: MapMode; props?: MapProp[] }
+  | { type: 'addMap'; name: string; imageId: string | null; cols: number; rows: number; mode?: MapMode; props?: MapProp[]; tiles?: string[]; objects?: MapObject[] }
   | { type: 'updateMap'; id: string; patch: { name?: string; cols?: number; rows?: number; vision?: Vision; fog?: boolean; mode?: MapMode } }
   | { type: 'setActiveMap'; id: string }
   | { type: 'removeMap'; id: string }
@@ -48,6 +49,9 @@ export type Action =
   | { type: 'fogAll'; reveal: boolean }
   | { type: 'paintProps'; cells: number[]; kind: PropKind | null } // null = retire
   | { type: 'setProps'; props: MapProp[] } // remplace tout le décor de la carte active
+  | { type: 'paintTiles'; cells: number[]; id: string | null } // sol de la carte active, null = efface
+  | { type: 'placeObject'; x: number; y: number; id: string; rot: number }
+  | { type: 'removeObject'; x: number; y: number } // retire l'objet dont l'empreinte couvre (x, y)
   | { type: 'toggleLight'; x: number; y: number }
   | { type: 'setQuest'; text: string }
   | { type: 'message'; to?: string; text: string }
@@ -55,14 +59,14 @@ export type Action =
 
 const MJ_ONLY = new Set<Action['type']>([
   'addMonster', 'removeToken', 'applyHp', 'monsterAttack', 'startCombat', 'endCombat', 'giveXp', 'allowSubclass', 'giveItem', 'rest',
-  'addMap', 'updateMap', 'setActiveMap', 'removeMap', 'fogPaint', 'fogAll', 'paintProps', 'setProps', 'toggleLight', 'setQuest', 'message', 'setScenario',
+  'addMap', 'updateMap', 'setActiveMap', 'removeMap', 'fogPaint', 'fogAll', 'paintProps', 'setProps', 'paintTiles', 'placeObject', 'removeObject', 'toggleLight', 'setQuest', 'message', 'setScenario',
 ])
 
 const num = (v: unknown, min: number, max: number) => Math.min(max, Math.max(min, Math.floor(Number(v)) || 0))
 const txt = (v: unknown, max: number) => String(v ?? '').slice(0, max)
 /** Id d'asset (figurine) : chaîne courte non vide, sinon undefined. L'existence de l'asset n'est pas vérifiée (hors état). */
 const modelId = (v: unknown) => typeof v === 'string' && v && v.length <= 40 ? v : undefined
-const isMode = (v: unknown): v is MapMode => v === 'grille' || v === 'scene'
+const isMode = (v: unknown): v is MapMode => v === 'grille' || v === 'scene' || v === 'tuiles'
 
 /** Plus grande taille (≤ `size`) d'un élément centré sur sa case (x, y) dont le bloc tient dans la grille ; 1 au bord. */
 export const fitSize = (x: number, y: number, size: number, cols: number, rows: number) =>
@@ -77,6 +81,47 @@ function cleanProps(list: unknown, cols: number, rows: number): MapProp[] {
       byCell.set(y * cols + x, { x, y, kind: kind as PropKind, ...(Number.isInteger(size) && size >= 2 && size <= 4 && fitSize(x, y, size, cols, rows) >= 2 ? { size: fitSize(x, y, size, cols, rows) } : {}) })
   }
   return [...byCell.values()].slice(0, 2000)
+}
+
+const tileDef = (id: unknown, kind: TileDef['kind']) => typeof id === 'string' && Object.hasOwn(TILE, id) && TILE[id].kind === kind ? TILE[id] : undefined
+
+/** Cases (index y * cols + x) couvertes par un objet ; rot impair échange w et d. Sans def (id hors catalogue) : sa seule case. */
+export function objectCells(o: MapObject, def: TileDef | undefined, cols: number): number[] {
+  const [w, d] = !def ? [1, 1] : o.rot % 2 ? [def.d, def.w] : [def.w, def.d]
+  const cells: number[] = []
+  for (let dy = 0; dy < d; dy++) for (let dx = 0; dx < w; dx++) cells.push((o.y + dy) * cols + o.x + dx)
+  return cells
+}
+
+/** Sols reçus (réseau, générateur) : longueur cols × rows, id de sol connu ou ''. */
+export function cleanTiles(list: unknown, cols: number, rows: number): string[] {
+  const a = Array.isArray(list) ? list : []
+  return Array.from({ length: cols * rows }, (_, i) => tileDef(a[i], 'sol') ? a[i] as string : '')
+}
+
+/** Objet valide (id d'objet connu, rot entier ramené à 0–3, empreinte dans la grille hors de `taken`) ; réserve ses cases dans `taken`. */
+export function fitObject(o: unknown, cols: number, rows: number, taken: Set<number>): MapObject | null {
+  const { x, y, id, rot } = (o ?? {}) as Record<string, unknown>
+  const def = tileDef(id, 'objet')
+  if (!def || !Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(rot)) return null
+  const obj: MapObject = { x: x as number, y: y as number, id: id as string, rot: (((rot as number) % 4) + 4) % 4 }
+  const [w, d] = obj.rot % 2 ? [def.d, def.w] : [def.w, def.d]
+  if (obj.x < 0 || obj.y < 0 || obj.x + w > cols || obj.y + d > rows) return null
+  const cells = objectCells(obj, def, cols)
+  if (cells.some(c => taken.has(c))) return null
+  for (const c of cells) taken.add(c)
+  return obj
+}
+
+/** Objets reçus (réseau, générateur) : garde les valides sans chevauchement, dans l'ordre, 2000 max. */
+export function cleanObjects(list: unknown, cols: number, rows: number): MapObject[] {
+  const taken = new Set<number>(), out: MapObject[] = []
+  if (Array.isArray(list)) for (const o of list) {
+    if (out.length >= 2000) break
+    const ok = fitObject(o, cols, rows, taken)
+    if (ok) out.push(ok)
+  }
+  return out
 }
 
 function newMap(name: string, imageId: string | null, cols: number, rows: number): MapDef {
@@ -433,9 +478,12 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
 
     case 'addMap': {
       // n'active pas la carte : le MJ passe ensuite par setActiveMap
-      const m = newMap(action.name, action.imageId ? txt(action.imageId, 40) : null, action.cols, action.rows)
+      const tuiles = action.mode === 'tuiles' // une carte en tuiles n'a pas d'image
+      const m = newMap(action.name, action.imageId && !tuiles ? txt(action.imageId, 40) : null, action.cols, action.rows)
       if (isMode(action.mode)) m.mode = action.mode
       if (action.props !== undefined) m.props = cleanProps(action.props, m.cols, m.rows)
+      if (action.tiles !== undefined) m.tiles = cleanTiles(action.tiles, m.cols, m.rows)
+      if (action.objects !== undefined) m.objects = cleanObjects(action.objects, m.cols, m.rows)
       s.maps.push(m)
       break
     }
@@ -448,7 +496,11 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       if (typeof p.fog === 'boolean') m.fog = p.fog
       if (isMode(p.mode)) m.mode = p.mode
       if (p.cols !== undefined || p.rows !== undefined) {
+        const oldCols = m.cols
         m.cols = num(p.cols ?? m.cols, 4, 80); m.rows = num(p.rows ?? m.rows, 4, 80)
+        // sols gardés aux mêmes (x, y), nouvelles cases vides ; objets qui ne tiennent plus retirés
+        if (m.tiles) { const old = m.tiles; m.tiles = cleanTiles(Array.from({ length: m.cols * m.rows }, (_, i) => i % m.cols < oldCols ? old[Math.floor(i / m.cols) * oldCols + i % m.cols] : ''), m.cols, m.rows) }
+        if (m.objects) m.objects = cleanObjects(m.objects, m.cols, m.rows)
         m.revealed = newRevealed(m.cols, m.rows, false)
         m.lights = m.lights.filter(l => l.x < m.cols && l.y < m.rows)
         if (m.props) m.props = m.props.filter(d => d.x < m.cols && d.y < m.rows)
@@ -493,6 +545,31 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
     case 'setProps':
       map.props = cleanProps(action.props, map.cols, map.rows)
       break
+    case 'paintTiles': {
+      if (!Array.isArray(action.cells) || (action.id !== null && !tileDef(action.id, 'sol'))) return state
+      const tiles = cleanTiles(map.tiles, map.cols, map.rows)
+      for (const i of action.cells.slice(0, 6400)) if (Number.isInteger(i) && i >= 0 && i < tiles.length) tiles[i] = action.id ?? ''
+      map.tiles = tiles
+      break
+    }
+    case 'placeObject': {
+      const objects = map.objects ?? []
+      if (objects.length >= 2000) return state
+      const taken = new Set(objects.flatMap(o => objectCells(o, TILE[o.id], map.cols)))
+      const o = fitObject(action, map.cols, map.rows, taken)
+      if (!o) return state
+      map.objects = [...objects, o]
+      break
+    }
+    case 'removeObject': {
+      const { x, y } = action
+      if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || x >= map.cols) return state
+      const objects = map.objects ?? []
+      const hit = objects.findIndex(o => objectCells(o, TILE[o.id], map.cols).includes(y * map.cols + x))
+      if (hit < 0) return state
+      map.objects = objects.filter((_, k) => k !== hit)
+      break
+    }
     case 'toggleLight': {
       const x = num(action.x, 0, map.cols - 1), y = num(action.y, 0, map.rows - 1)
       const had = map.lights.length

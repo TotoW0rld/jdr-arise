@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { activeMap, tokenHp, tokenName } from '../game/reducer'
 import { uid } from '../game/rules'
+import { sampleVillage } from '../game/sampleVillage'
+import { TILE, TILES, type TileCat, type TileDef } from '../game/tiles'
 import { PROPS, SLOTS, VISION, type GameState, type MapMode, type MapProp, type Player, type PropKind, type Slot, type Vision } from '../game/types'
 import { addAsset, currentSave, dispatch, useSession } from '../net/session'
 import { detectFromImage, gridFromName } from './autoDecor'
@@ -12,6 +14,12 @@ type Tab = 'combat' | 'carte' | 'tresors' | 'scenario' | 'session'
 const Field = ({ label, children, className = '' }: { label: string; children: React.ReactNode; className?: string }) => (
   <label className={`block ${className}`}><span className="label">{label}</span>{children}</label>
 )
+
+const TILE_CATS: [TileCat, string][] = [['village', 'Village'], ['nature', 'Nature'], ['chateau', 'Château'], ['donjon', 'Donjon']]
+const COVER_MARK = { aucun: '', partiel: ' ◐', total: ' ●' }
+/** Quart de tour suivant de l'objet en main (si son modèle se tourne). */
+const rotated = (t: Tool): Tool => (t.kind === 'object' && TILE[t.id]?.rot ? { ...t, rot: (t.rot + 1) % 4 } : t)
+const tileTitle = (t: TileDef) => `${t.label}${t.w * t.d > 1 ? ` (${t.w}×${t.d} cases)` : ''}${t.cover !== 'aucun' ? `, couvert ${t.cover}` : ''}`
 
 /** Réduit l'image importée pour qu'elle voyage vite entre les joueurs. */
 async function loadMapImage(file: File) {
@@ -125,6 +133,13 @@ function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool
   const propOn = (prop: PropKind | null) => tool.kind === 'prop' && tool.prop === prop
   const propTool = (prop: PropKind | null): Tool => (propOn(prop) ? { kind: 'move' } : { kind: 'prop', prop })
   const mode = map.mode ?? 'grille'
+  const tuiles = mode === 'tuiles'
+  const [cat, setCat] = useState<TileCat>('village')
+  const [size, setSize] = useState({ cols: 24, rows: 18 })
+  const clampSize = (n: number) => Math.min(80, Math.max(4, Math.round(n) || 4))
+  const tileOn = (t: TileDef) => (t.kind === 'sol' ? tool.kind === 'tile' : tool.kind === 'object') && 'id' in tool && tool.id === t.id
+  const tileTool = (t: TileDef): Tool => (tileOn(t) ? { kind: 'move' } : t.kind === 'sol' ? { kind: 'tile', id: t.id } : { kind: 'object', id: t.id, rot: 0 })
+  const eraseOn = tool.kind === 'tile' && tool.id === null
   return (
     <div className="space-y-3">
       <div>
@@ -160,6 +175,15 @@ function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool
             setError('')
           } catch (err) { setError((err as Error).message || 'Carte d\'exemple indisponible') }
         }}>Charger la carte d'exemple</Btn>
+        <div className="border border-line p-2 mt-1.5 space-y-1.5">
+          <div className="label">Carte en tuiles 3D</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            <Field label="Colonnes"><input type="number" min={4} max={80} className="input" value={size.cols} onChange={e => setSize({ ...size, cols: +e.target.value })} /></Field>
+            <Field label="Lignes"><input type="number" min={4} max={80} className="input" value={size.rows} onChange={e => setSize({ ...size, rows: +e.target.value })} /></Field>
+          </div>
+          <Btn className="w-full" onClick={() => dispatch({ type: 'addMap', name: `Carte ${state.maps.length + 1}`, imageId: null, cols: clampSize(size.cols), rows: clampSize(size.rows), mode: 'tuiles', tiles: [] })}>Nouvelle carte en tuiles</Btn>
+          <Btn className="w-full" onClick={() => dispatch({ type: 'addMap', ...sampleVillage(), imageId: null, mode: 'tuiles' })}>Village de l'étage 1 (exemple)</Btn>
+        </div>
         {error && <p role="alert" className="text-hp text-sm mt-1">{error}</p>}
       </div>
 
@@ -167,19 +191,50 @@ function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool
         <Field label="Nom" className="col-span-2"><input className="input" defaultValue={map.name} maxLength={40} onBlur={e => dispatch({ type: 'updateMap', id: map.id, patch: { name: e.target.value } })} /></Field>
         <Field label="Grille : colonnes"><input type="number" min={4} max={80} className="input" defaultValue={map.cols} onBlur={e => +e.target.value !== map.cols && dispatch({ type: 'updateMap', id: map.id, patch: { cols: +e.target.value } })} /></Field>
         <Field label="Grille : lignes"><input type="number" min={4} max={80} className="input" defaultValue={map.rows} onBlur={e => +e.target.value !== map.rows && dispatch({ type: 'updateMap', id: map.id, patch: { rows: +e.target.value } })} /></Field>
-        <p className="col-span-2 text-xs text-dim">Ajustez colonnes/lignes pour caler la grille sur l'image (cela réinitialise le brouillard).</p>
+        <p className="col-span-2 text-xs text-dim">{tuiles ? 'Agrandir garde les sols et objets en place ; réduire retire ce qui dépasse.' : "Ajustez colonnes/lignes pour caler la grille sur l'image."} Cela réinitialise le brouillard.</p>
       </div>
 
       <div>
         <div className="label mb-1">Type de carte</div>
+        {tuiles ? <p className="text-sm">Tuiles 3D <span className="text-dim text-xs">· fixé à la création</span></p> : <>
         <div className="grid grid-cols-2 gap-1">
           {([['grille', 'Grille (combat)'], ['scene', 'Scène (lieu)']] as [MapMode, string][]).map(([v, label]) =>
             <Btn key={v} className="text-xs" on={mode === v} onClick={() => dispatch({ type: 'updateMap', id: map.id, patch: { mode: v } })}>{label}</Btn>)}
         </div>
         <p className="text-xs text-dim mt-1">Scène : l'image sert de décor de fond, sans grille de combat.</p>
+        </>}
       </div>
 
-      <div>
+      {tuiles && (
+        <div>
+          <div className="label mb-1">Palette</div>
+          <div className="grid grid-cols-4 gap-px" role="tablist" aria-label="Catégorie de tuiles">
+            {TILE_CATS.map(([c, l]) => <Btn key={c} role="tab" aria-selected={cat === c} on={cat === c} className="px-0! text-[11px]!" onClick={() => setCat(c)}>{l}</Btn>)}
+          </div>
+          {(['sol', 'objet'] as const).map(kind => (
+            <div key={kind}>
+              <div className="label mt-1.5 mb-1">{kind === 'sol' ? 'Sols' : 'Objets'}</div>
+              <div className="grid grid-cols-2 gap-1 max-h-44 overflow-y-auto pr-0.5">
+                {TILES.filter(t => t.cat === cat && t.kind === kind).map(t => (
+                  <Btn key={t.id} className="text-xs justify-start! truncate" title={tileTitle(t)} on={tileOn(t)} onClick={() => setTool(tileTool(t))}>
+                    {t.label}{t.w * t.d > 1 && <span className="text-dim"> {t.w}×{t.d}</span>}<span className="text-gold">{COVER_MARK[t.cover]}</span>
+                  </Btn>
+                ))}
+              </div>
+            </div>
+          ))}
+          <div className="grid grid-cols-2 gap-1 mt-1.5">
+            <Btn className="text-xs" on={eraseOn} onClick={() => setTool(eraseOn ? { kind: 'move' } : { kind: 'tile', id: null })}>Gomme sol</Btn>
+            <Btn className="text-xs" on={tool.kind === 'objectErase'} onClick={() => setTool(tool.kind === 'objectErase' ? { kind: 'move' } : { kind: 'objectErase' })}>Gomme objet</Btn>
+          </div>
+          {tool.kind === 'object' && (
+            <Btn className="w-full mt-1.5" disabled={!TILE[tool.id]?.rot} onClick={() => setTool(rotated(tool))}>⟳ Tourner (R) · {tool.rot * 90}°</Btn>
+          )}
+          <p className="text-xs text-dim mt-1">Sol : glisser pour peindre, Maj = 3×3. Objet : clic pour poser, R pour tourner. <span className="text-gold">◐</span> couvert partiel, <span className="text-gold">●</span> total.</p>
+        </div>
+      )}
+
+      {!tuiles && <div>
         <div className="label mb-1">Décor (couvert)</div>
         <div className="grid grid-cols-2 gap-1">
           {(Object.keys(PROPS) as PropKind[]).map(k => (
@@ -197,7 +252,7 @@ function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool
           <p className="text-sm mt-1">{detected.props.length ? (Object.keys(PROPS) as PropKind[]).map(k => [detected.props.filter(p => p.kind === k).length, PROPS[k].label] as const).filter(([n]) => n).sort((a, b) => b[0] - a[0]).map(([n, l]) => `${n} ${l}`).join(' · ') : 'Aucun décor détecté'}</p>
           <Btn className="w-full mt-1.5" onClick={() => { dispatch({ type: 'setProps', props: detected.prev }); setDetected(null) }}>Annuler la détection</Btn>
         </>}
-      </div>
+      </div>}
 
       <div>
         <div className="label mb-1">Visibilité des joueurs</div>
@@ -219,7 +274,7 @@ function Carte({ state, tool, setTool }: { state: GameState; tool: Tool; setTool
               <Btn onClick={() => dispatch({ type: 'fogAll', reveal: true })}>Tout révéler</Btn>
               <Btn onClick={() => dispatch({ type: 'fogAll', reveal: false })}>Tout masquer</Btn>
             </div>
-            <p className="text-xs text-dim mt-1">Pinceau en vue 2D : glissez sur la carte, Maj pour un pinceau 3×3.</p>
+            <p className="text-xs text-dim mt-1">Pinceau (2D ou 3D) : glissez sur la carte, Maj pour un pinceau 3×3.</p>
           </>
         )}
       </div>
@@ -335,6 +390,18 @@ function SessionTab({ state, players, isHost, viewSheet }: { state: GameState; p
 export function GmPanel({ state, isHost, selected, tool, setTool, viewSheet }: { state: GameState; isHost: boolean; selected: string | null; tool: Tool; setTool: (t: Tool) => void; viewSheet: (playerId: string) => void }) {
   const [tab, setTab] = useState<Tab>('combat')
   const players = Object.values(state.players)
+  // R : quart de tour de l'objet en main (pas pendant une saisie, ni Ctrl+R)
+  useEffect(() => {
+    if (tool.kind !== 'object') return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'r' || e.ctrlKey || e.metaKey || e.altKey) return
+      const el = e.target as HTMLElement
+      if (el.closest('input, textarea, select, [contenteditable="true"]')) return
+      setTool(rotated(tool))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [tool, setTool])
   const tabs: [Tab, string][] = [['combat', 'Combat'], ['carte', 'Carte'], ['tresors', 'Trésors'], ['scenario', 'Scénario'], ['session', 'Session']]
   return (
     <Win title="Maître du Jeu" className="w-72 flex flex-col min-h-0 max-h-full">

@@ -4,6 +4,10 @@
 
 Format : date — ce qui a été fait — ce qui reste / prochaine étape.
 
+## 2026-12-06 — cartes en tuiles 3D (modèles Kenney CC0) (terminal 2)
+- Fait : mode de carte `tuiles` construit case par case. 78 modèles Kenney (village, nature, château, donjon ; 2,7 Mo) dans `public/kenney/`, catalogue `src/game/tiles.ts`, script `scripts/kenney.mjs`. Moteur : `MapDef.tiles/objects`, actions MJ `paintTiles`, `placeObject`, `removeObject`, `cleanTiles`/`cleanObjects` réutilisables par de futurs générateurs. Rendu `Tiles3D.tsx` (sol instancié, objets estompés devant un pion) ; la 2D d'une carte en tuiles est la même scène en caméra de dessus (`Map3D ortho`). Lanternes et feux éclairent (`TileDef.light`). Éditeur MJ (onglet Carte) : nouvelle carte en tuiles, « Village de l'étage 1 », palette par catégorie, gommes, rotation R. Testé dans Chrome (MJ + joueur) : pose, rotation, gommes, 2D/3D, pénombre, lanternes, brouillard OK. Commité.
+- Reste : générateurs automatiques village/forêt/donjon (non faits, voulus plus tard) ; Maj 3×3 du pinceau sol et zoom molette non vérifiés à la main ; orientation de l'escalier du donjon à confirmer ; l'eau du nature-kit est très pâle ; section Décor de couvert masquée en mode tuiles (choix).
+
 ## 2026-12-06 — test Chrome vue joueur : brouillard, obscurité, torche, décor
 - Testé (MJ + 1 joueur, carte d'exemple) : brouillard 2D et 3D OK (tout caché, décor compris) ; Tout révéler/masquer OK ; pénombre et grotte sombre OK en 2D ; torche du joueur OK (2D et 3D) ; décor hors vision caché et réapparaît en se déplaçant ; monstre hors vision caché.
 - Commité.
@@ -27,8 +31,3 @@ Format : date — ce qui a été fait — ce qui reste / prochaine étape.
 - Fait : un joueur ne voit que ses compétences débloquées (`Sheet`, `showLocked` pour le MJ). Popup `LevelUp` (niveau, rang, points) puis compétences débloquées (`SkillInfo`). Testé dans Chrome (5000 XP → niveau 11, 3 compétences) : OK.
 - Commité.
 - Vu pendant le test : les notifications système s'affichent par-dessus la popup pendant quelques secondes ; après fermeture de l'onglet d'un joueur, se reconnecter avec le même pseudo donne « Ce pseudo est déjà utilisé » ; spécialisation sans popup ; le MJ ne peut pas ouvrir la fiche d'un joueur.
-
-## 2026-12-05 — dés 3D + glisser les pions (test Chrome)
-- Fait : dés 3D animés sur la carte (2D et 3D), visibles par tous ; « Lancer caché » MJ (filtré par `viewFor`). Glisser un pion en 3D (`Map3D`, plan invisible pendant le glisser). Hébergement : déjà en place via GitHub Pages (push sur `main`).
-- Testé dans Chrome (hôte + joueur) : dés, lancer caché, glisser 2D et 3D OK. Validé par l'utilisateur.
-- Idée notée : skins de dés (limites.md). Reste : carte 2D côté MJ décalée sous le panneau gauche ; dés petits et trop haut en vue 3D ; d4 sur une pointe ; jets auto (compétences, attaques, initiative) sans dés 3D ; case « Lancer caché » reste cochée sans rappel ; relâcher hors canvas laisse le glisser 3D actif.

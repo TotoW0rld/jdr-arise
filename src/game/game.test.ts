@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
-import { fitSize, initialState, reduce, viewFor, type Action } from './reducer'
+import { cleanObjects, fitSize, initialState, objectCells, reduce, viewFor, type Action } from './reducer'
 import { gainXp, importCharacter, maxHp, maxMp, newCharacter, rollDice, unlockedSkills } from './rules'
+import { TILE } from './tiles'
 import { CLASSES, type GameState } from './types'
 import { isVisible, lightAt, lightSources } from './vision'
 
@@ -268,4 +269,81 @@ test('figurines : setModel joueur sur lui-même, MJ sur un monstre ; addMonster.
   expect(s.players.p1.model).toBeUndefined()
   expect(reduce(s, { type: 'setModel', model: 42 as never }, 'p1')).toEqual(s)
   expect(run(s, 'host', { type: 'addMonster', monster: { name: 'Orc', hp: 5, init: 0, xp: 0, atk: '1d4', model: 'glb3' }, x: 3, y: 3 }).tokens.at(-1)!.monster!.model).toBe('glb3')
+})
+
+// Catalogue de test injecté dans TILE : les tests ne dépendent pas des vrais modèles (TILES rempli à part).
+Object.assign(TILE, {
+  't-sol': { id: 't-sol', file: '', cat: 'village', label: 'Sol', kind: 'sol', w: 1, d: 1, height: 0, cover: 'aucun', rot: false },
+  't-maison': { id: 't-maison', file: '', cat: 'village', label: 'Maison 3×2', kind: 'objet', w: 3, d: 2, height: 2, cover: 'total', rot: true },
+  't-caisse': { id: 't-caisse', file: '', cat: 'village', label: 'Caisse', kind: 'objet', w: 1, d: 1, height: 1, cover: 'partiel', rot: true },
+})
+
+test('tuiles : paintTiles peint et gomme, refuse un id inconnu ou non-sol, MJ seulement', () => {
+  let s = setup()
+  const { cols, rows } = s.maps[0]
+  s = run(s, 'host', { type: 'paintTiles', cells: [0, 1, cols * rows, -1, 1.5], id: 't-sol' })
+  expect(s.maps[0].tiles).toHaveLength(cols * rows)
+  expect(s.maps[0].tiles!.slice(0, 3)).toEqual(['t-sol', 't-sol', ''])
+  s = run(s, 'host', { type: 'paintTiles', cells: [0], id: null })
+  expect(s.maps[0].tiles!.slice(0, 2)).toEqual(['', 't-sol'])
+  for (const id of ['t-maison', 'inconnu', 'toString']) expect(reduce(s, { type: 'paintTiles', cells: [5], id }, 'host')).toBe(s)
+  const asPlayer = run(s, 'host', { type: 'join', playerId: 'p2', name: 'Bo', role: 'joueur' })
+  expect(reduce(asPlayer, { type: 'paintTiles', cells: [5], id: 't-sol' }, 'p2')).toBe(asPlayer)
+  expect(reduce(asPlayer, { type: 'placeObject', x: 0, y: 0, id: 't-caisse', rot: 0 }, 'p2')).toBe(asPlayer)
+})
+
+test('tuiles : placeObject (grille, chevauchement, rotation, id) et removeObject par une case de l\'empreinte', () => {
+  let s = setup()
+  const { cols, rows } = s.maps[0]
+  s = run(s, 'host', { type: 'placeObject', x: 2, y: 2, id: 't-maison', rot: 0 }) // cases x 2–4, y 2–3
+  expect(s.maps[0].objects).toEqual([{ x: 2, y: 2, id: 't-maison', rot: 0 }])
+  expect(objectCells(s.maps[0].objects![0], TILE['t-maison'], cols)).toEqual([2 * cols + 2, 2 * cols + 3, 2 * cols + 4, 3 * cols + 2, 3 * cols + 3, 3 * cols + 4])
+  const refused: Action[] = [
+    { type: 'placeObject', x: 4, y: 3, id: 't-caisse', rot: 0 }, // chevauche
+    { type: 'placeObject', x: cols - 2, y: 0, id: 't-maison', rot: 0 }, // sort à droite
+    { type: 'placeObject', x: 0, y: rows - 2, id: 't-maison', rot: 1 }, // tourné : 2×3, sort en bas
+    { type: 'placeObject', x: 0, y: 0, id: 'inconnu', rot: 0 },
+    { type: 'placeObject', x: 0, y: 0, id: 't-sol', rot: 0 }, // un sol n'est pas un objet
+    { type: 'placeObject', x: 0.5, y: 0, id: 't-caisse', rot: 0 },
+  ]
+  for (const a of refused) expect(reduce(s, a, 'host')).toBe(s)
+  s = run(s, 'host', { type: 'placeObject', x: cols - 2, y: 0, id: 't-maison', rot: 3 }) // tourné : 2 de large, 3 de profondeur
+  expect(objectCells(s.maps[0].objects![1], TILE['t-maison'], cols)).toEqual([cols - 2, cols - 1, 2 * cols - 2, 2 * cols - 1, 3 * cols - 2, 3 * cols - 1])
+  expect(reduce(s, { type: 'removeObject', x: 0, y: 0 }, 'host')).toBe(s) // case vide
+  s = run(s, 'host', { type: 'removeObject', x: 4, y: 3 }) // coin opposé de la maison
+  expect(s.maps[0].objects).toEqual([{ x: cols - 2, y: 0, id: 't-maison', rot: 3 }])
+})
+
+test('tuiles : addMap nettoie sols et objets, sans image ; updateMap qui rétrécit remappe', () => {
+  let s = setup()
+  s = run(s, 'host', { type: 'addMap', name: 'Village', imageId: 'img', cols: 6, rows: 4, mode: 'tuiles',
+    tiles: ['t-sol', 't-maison', 'x', 42 as never, ...Array(20).fill('t-sol'), 't-sol' /* en trop */],
+    objects: [
+      { x: 0, y: 0, id: 't-maison', rot: 0 }, { x: 1, y: 1, id: 't-caisse', rot: 0 } /* chevauche */, { x: 5, y: 0, id: 't-maison', rot: 0 } /* sort */,
+      { x: 4, y: 0, id: 't-maison', rot: 5 } /* rot 1 : 2×3 */, { x: 3, y: 3, id: 'inconnu', rot: 0 }, null as never, { x: 0, y: 3, id: 't-caisse', rot: 2 },
+    ] })
+  const m = s.maps[1]
+  expect([m.mode, m.imageId]).toEqual(['tuiles', null])
+  expect(m.tiles).toHaveLength(24)
+  expect(m.tiles!.slice(0, 5)).toEqual(['t-sol', '', '', '', 't-sol'])
+  expect(m.objects).toEqual([{ x: 0, y: 0, id: 't-maison', rot: 0 }, { x: 4, y: 0, id: 't-maison', rot: 1 }, { x: 0, y: 3, id: 't-caisse', rot: 2 }])
+  s = run(s, 'host', { type: 'updateMap', id: m.id, patch: { cols: 4 } }) // 4 × 4 : la maison tournée en x 4–5 ne tient plus
+  const r = s.maps[1]
+  expect(r.tiles).toHaveLength(16)
+  expect(r.tiles!.slice(0, 4)).toEqual(['t-sol', '', '', '']) // mêmes (x, y)
+  expect(r.tiles![4]).toBe('t-sol') // (0, 1) était l'index 6
+  expect(r.objects).toEqual([{ x: 0, y: 0, id: 't-maison', rot: 0 }, { x: 0, y: 3, id: 't-caisse', rot: 2 }])
+  s = run(s, 'host', { type: 'updateMap', id: m.id, patch: { cols: 5, rows: 5 } }) // agrandir : nouvelles cases vides
+  expect(s.maps[1].tiles![4]).toBe('')
+  expect(s.maps[1].tiles![24]).toBe('')
+  expect(cleanObjects(Array(2100).fill(0).map((_, i) => ({ x: i % 80, y: Math.floor(i / 80), id: 't-caisse', rot: 0 })), 80, 80)).toHaveLength(2000)
+})
+
+test('lightSources : lanternes et feux posés en objets éclairent (TileDef.light)', () => {
+  let s = setup()
+  s = run(s, 'host', { type: 'addMap', name: 'Nuit', imageId: null, cols: 10, rows: 10, mode: 'tuiles',
+    objects: [{ x: 1, y: 1, id: 'v-lanterne', rot: 0 }, { x: 8, y: 8, id: 'n-feu', rot: 0 }, { x: 4, y: 4, id: 'v-banc', rot: 0 }] })
+  const m = { ...s.maps[1], vision: 'obscurite' as const }
+  expect(lightSources(m, []).map(l => [l.x, l.y, l.radius])).toEqual([[1, 1, TILE['v-lanterne'].light], [8, 8, TILE['n-feu'].light]])
+  expect([isVisible(m, [], 1 + 4, 1), isVisible(m, [], 1, 1 + 6)]).toEqual([true, false])
 })

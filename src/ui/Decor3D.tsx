@@ -1,5 +1,5 @@
 import { useFrame } from '@react-three/fiber'
-import { useRef } from 'react'
+import { Component, useRef, type ReactNode, type RefObject } from 'react'
 import * as THREE from 'three'
 import type { MapProp, PropKind } from '../game/types'
 
@@ -72,14 +72,44 @@ const fadedOf = (m: THREE.Material) => {
   if (!f) { f = m.clone(); Object.assign(f, { transparent: true, opacity: 0.28, depthWrite: false }); faded.set(m, f) }
   return f
 }
-const noRay = () => null
+type Mat = THREE.Material | THREE.Material[]
+const fadeAll = (m: Mat) => (Array.isArray(m) ? m.map(fadedOf) : fadedOf(m))
+export const noRay = () => null
 const cam = new THREE.Vector3(), center = new THREE.Vector3(), q = new THREE.Vector3(), d = new THREE.Vector3()
 
-/** Le point q0 d'un élément de taille `size` est-il entre la caméra et le pion p (à moins de 0,6 × size case du rayon) ? */
-function hides(c: THREE.Vector3, q0: THREE.Vector3, px: number, pz: number, size: number) {
+/** Le point q0 d'un élément de rayon `r` (en cases) est-il entre la caméra et le pion p (à moins de 0,6 × r case du rayon) ? */
+function hides(c: THREE.Vector3, q0: THREE.Vector3, px: number, pz: number, r: number) {
   d.set(px - c.x, 0.6 - c.y, pz - c.z)
   const t = q.copy(q0).sub(c).dot(d) / d.lengthSq()
-  return t > 0 && t < 1 && q.copy(c).addScaledVector(d, t).distanceTo(q0) < 0.6 * size
+  return t > 0 && t < 1 && q.copy(c).addScaledVector(d, t).distanceTo(q0) < 0.6 * r
+}
+
+/**
+ * Estompe les enfants de `root` placés entre la caméra et un pion (décor `Props3D`, objets `Tiles3D`).
+ * Chaque enfant porte `userData {h, r}` (hauteur et rayon en cases, h = 0 : jamais estompé) ; chaque mesh `userData.base` (son matériau normal).
+ */
+export function useFade(root: RefObject<THREE.Group | null>, pawns: { x: number; y: number }[]) {
+  useFrame(({ camera }) => {
+    const g = root.current
+    if (!g) return
+    g.worldToLocal(cam.copy(camera.position))
+    for (const o of g.children) {
+      const { h, r } = o.userData
+      if (!h) continue // eau : à plat, ne cache rien
+      // trois points sur la hauteur de l'élément : le haut d'un mur cache aussi un pion
+      const hide = pawns.some(p => [0.2, 0.5, 0.85].some(k => hides(cam, center.set(o.position.x, h * k, o.position.z), p.x + 0.5, p.y + 0.5, r)))
+      if (o.userData.faded === hide) continue
+      o.userData.faded = hide
+      o.traverse(m => { if (m instanceof THREE.Mesh && m.userData.base) m.material = hide ? fadeAll(m.userData.base) : m.userData.base })
+    }
+  })
+}
+
+// Modèle .glb : erreur de chargement → on affiche le repli, jamais de plantage de la carte.
+export class Guard extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() { return this.state.failed ? this.props.fallback : this.props.children }
 }
 
 /**
@@ -90,20 +120,7 @@ function hides(c: THREE.Vector3, q0: THREE.Vector3, px: number, pz: number, size
 export function Props3D({ props, pawns }: { props: MapProp[]; pawns: { x: number; y: number }[] }) {
   const root = useRef<THREE.Group>(null)
   const murets = new Set(props.filter(p => p.kind === 'muret').map(p => `${p.x},${p.y}`))
-  useFrame(({ camera }) => {
-    const g = root.current
-    if (!g) return
-    g.worldToLocal(cam.copy(camera.position))
-    for (const o of g.children) {
-      if (!o.userData.h) continue // eau : à plat, ne cache rien
-      // trois points sur la hauteur de l'élément (à l'échelle `size`) : le haut d'un mur cache aussi un pion
-      const { h, size } = o.userData
-      const hide = pawns.some(p => [0.2, 0.5, 0.85].some(k => hides(cam, center.set(o.position.x, h * size * k, o.position.z), p.x + 0.5, p.y + 0.5, size)))
-      if (o.userData.faded === hide) continue
-      o.userData.faded = hide
-      o.traverse(m => { if (m instanceof THREE.Mesh) m.material = hide ? fadedOf(m.userData.base) : m.userData.base })
-    }
-  })
+  useFade(root, pawns)
   return (
     <group ref={root}>
       {props.map(p => {
@@ -113,7 +130,7 @@ export function Props3D({ props, pawns }: { props: MapProp[]; pawns: { x: number
           : p.kind === 'mur' || p.kind === 'colonne' || p.kind === 'eau' ? 0 : ((p.x * 73 + p.y * 151) % 360) * Math.PI / 180
         return (
           // size : modèle à l'échelle d'un bloc, centré sur la case d'ancrage (ex. arbre 3×3 ancré sur la case centrale)
-          <group key={`${p.x},${p.y}`} position={[p.x + 0.5, 0, p.y + 0.5]} rotation-y={turn} scale={p.size ?? 1} userData={{ h: model.h, size: p.size ?? 1 }}>
+          <group key={`${p.x},${p.y}`} position={[p.x + 0.5, 0, p.y + 0.5]} rotation-y={turn} scale={p.size ?? 1} userData={{ h: model.h * (p.size ?? 1), r: p.size ?? 1 }}>
             {model.pieces.map((k, i) => (
               <mesh key={i} geometry={k.g} material={k.m} userData={{ base: k.m }} position={k.p} scale={k.s ?? 1} rotation-y={k.r ?? 0}
                 castShadow={model.h > 0} receiveShadow raycast={noRay} />

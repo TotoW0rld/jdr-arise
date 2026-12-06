@@ -67,7 +67,7 @@ export const VISION: Record<Vision, { label: string; radius: number; ambient: nu
   obscurite: { label: 'Grotte sombre', radius: 1.5, ambient: 0.06 },
 }
 export const TORCH_RADIUS = 5
-export type MapMode = 'grille' | 'scene'
+export type MapMode = 'grille' | 'scene' | 'tuiles' // tuiles : sans image, sol et objets 3D du catalogue (tiles.ts)
 export type PropKind = 'arbre' | 'rocher' | 'muret' | 'caisses' | 'mur' | 'colonne' | 'eau' | 'tronc' | 'buisson'
 // shortcut: couvert visuel seulement, n'affecte ni la vision ni le combat ; l'appliquer si les règles de couvert sont jouées.
 export const PROPS: Record<PropKind, { label: string; cover: 'aucun' | 'partiel' | 'total' }> = {
@@ -77,6 +77,8 @@ export const PROPS: Record<PropKind, { label: string; cover: 'aucun' | 'partiel'
   eau: { label: 'Eau', cover: 'aucun' }, tronc: { label: 'Tronc', cover: 'partiel' }, buisson: { label: 'Buisson', cover: 'partiel' },
 }
 export interface MapProp { x: number; y: number; kind: PropKind; size?: number } // size : échelle en cases (2–4, ex. arbre sur un bloc 3×3), absent = 1
+/** Objet 3D d'une carte en tuiles : (x, y) = coin haut-gauche de l'empreinte ; rot = quarts de tour 0–3 (impair : w et d échangés). */
+export interface MapObject { x: number; y: number; id: string; rot: number }
 export interface MapDef {
   id: string; name: string
   imageId: string | null // clé dans le magasin d'images (hors état, voir net/session)
@@ -87,6 +89,8 @@ export interface MapDef {
   lights: { x: number; y: number; radius: number }[]
   mode?: MapMode // absent = 'grille' (anciennes sauvegardes)
   props?: MapProp[] // décor de couvert, au plus un par case ; absent = aucun
+  tiles?: string[] // mode tuiles : id de sol (TileDef kind 'sol') par case, index y * cols + x, '' = vide
+  objects?: MapObject[] // mode tuiles : objets (TileDef kind 'objet'), empreintes sans chevauchement, 2000 max
 }
 export interface Combat { order: { tokenId: string; init: number }[]; turn: number; round: number; xpPool: number }
 export interface LogEntry { id: number; kind: 'roll' | 'skill' | 'system' | 'mj' | 'hp'; text: string; to?: string; toast?: boolean

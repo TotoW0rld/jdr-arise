@@ -46,10 +46,13 @@ Code : `src/game/reducer.ts`. Tests : `src/game/game.test.ts`. Ne tourne **que c
 | `allowSubclass {playerId, allowed}` | Autorise (ou retire) le choix de spécialisation : `Character.subclassAllowed`, journal privé au joueur |
 | `giveItem {playerId, item, equip?}` | Trésor dans l'inventaire ou équipé directement |
 | `rest` | Repos long pour tous |
-| `addMap` / `updateMap` / `setActiveMap` / `removeMap` | Cartes (pas de changement pendant un combat). `addMap {name, imageId, cols, rows, mode?, props?}` n'active **pas** la carte (passer par `setActiveMap`) ; `props` filtrés par `cleanProps` (type connu, case dans la grille, un par case, 2000 max). `updateMap.patch.mode` validé ; redimensionner retire torches et décor hors grille |
+| `addMap` / `updateMap` / `setActiveMap` / `removeMap` | Cartes (pas de changement pendant un combat). `addMap {name, imageId, cols, rows, mode?, props?, tiles?, objects?}` n'active **pas** la carte (passer par `setActiveMap`) ; `props` filtrés par `cleanProps` (type connu, case dans la grille, un par case, 2000 max) ; `mode: 'tuiles'` force `imageId: null` ; `tiles` / `objects` filtrés par `cleanTiles` / `cleanObjects` (mêmes règles que les actions ci-dessous, objets gardés dans l'ordre reçu). `updateMap.patch.mode` validé ; redimensionner retire torches, décor et objets hors grille, garde les sols aux mêmes (x, y) |
 | `fogPaint {cells, reveal}` / `fogAll {reveal}` | Brouillard |
 | `paintProps {cells, kind}` | Décor de couvert sur la carte active : index `y * cols + x`, 6400 cases max par action, `kind` pose/remplace, `null` retire |
 | `setProps {props}` | Remplace **tout** le décor de la carte active par `props` filtrés par `cleanProps` (comme `addMap`, `size` gardé seulement si entier 2–4, 2000 max : une carte 44 × 32 tient). Sert à appliquer ou annuler la détection automatique du décor (l'UI garde l'ancienne liste) |
+| `paintTiles {cells, id}` | Sol des cartes en tuiles (carte active) : index `y * cols + x`, 6400 cases max, `id` = `TileDef` de `kind: 'sol'`, `null` efface ; id inconnu ou non-sol → action ignorée |
+| `placeObject {x, y, id, rot}` | Objet 3D (carte active) : `id` = `TileDef` de `kind: 'objet'`, `rot` entier ramené à 0–3 (impair échange `w`/`d`) ; refusé si l'empreinte sort de la grille, chevauche un objet, id inconnu ou 2000 objets déjà posés |
+| `removeObject {x, y}` | Retire l'objet dont l'empreinte (`objectCells`) couvre la case |
 | `toggleLight {x, y}` | Torche fixe |
 | `setQuest {text}` / `message {to?, text}` / `setScenario {scenario}` | Mission, messages, notes privées MJ |
 
@@ -59,7 +62,7 @@ Code : `src/game/reducer.ts`. Tests : `src/game/game.test.ts`. Ne tourne **que c
 
 ## Helpers exportés
 
-`initialState(code, hostId)`, `viewFor(state, playerId)`, `activeMap`, `tokenName`, `tokenHp → [hp, max]`, `activeTokenId`.
+`initialState(code, hostId)`, `viewFor(state, playerId)`, `activeMap`, `tokenName`, `tokenHp → [hp, max]`, `activeTokenId`, `fitSize`. Cartes en tuiles : `objectCells(o, def, cols)`, `cleanTiles(list, cols, rows)`, `cleanObjects(list, cols, rows)` (validation contre `TILE`, réutilisable par les générateurs).
 
 ## Ajouter une action
 

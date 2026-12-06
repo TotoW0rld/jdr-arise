@@ -31,6 +31,11 @@ Détails réseau → `reseau.md`. Détails moteur → `moteur.md`.
 | `fiches/FIche_*.html` | Fiches de classe d'origine (source des données) | `donnees.md` |
 | `scripts/extract-classes.mjs` | Extraction fiches → `src/data/classes.json` | `donnees.md` |
 | `src/data/classes.json` | **Généré** : classes, compétences, spécialisations, table d'XP | `donnees.md` |
+| `scripts/kenney.mjs` | Packs Kenney → modèles 3D normalisés dans `public/kenney/` | `donnees.md` |
+| `public/kenney/` | **Généré** : modèles `.glb` (CC0) des cartes en tuiles, textures, licences | `donnees.md` |
+| `src/game/tiles.ts` | Catalogue `TILES` des sols et objets 3D des cartes en tuiles | `donnees.md` |
+| `src/game/sampleVillage.ts` | Carte d'exemple en tuiles « Village de l'étage 1 » | `donnees.md` |
+| `src/game/tiles.test.ts` | Tests du catalogue et de la carte d'exemple | `donnees.md` |
 | `src/main.tsx` | Point d'entrée React | — |
 | `src/App.tsx` | Bascule Accueil ↔ Partie selon l'état de session | `interface.md` |
 | `src/index.css` | Thème Tailwind, classes `.sys`, `.btn`, `.input`, `.label` | `design.md` |

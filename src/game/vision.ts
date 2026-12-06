@@ -1,3 +1,4 @@
+import { TILE } from './tiles'
 import { VISION, type MapDef, type Token } from './types'
 
 export const newRevealed = (cols: number, rows: number, on: boolean) => (on ? '1' : '0').repeat(cols * rows)
@@ -6,11 +7,15 @@ export type Light = { x: number; y: number; radius: number }
 /** Largeur (en cases) du dégradé au bord d'une lumière, centré sur son rayon. */
 export const LIGHT_EDGE = 1.5
 
-/** Sources de lumière/vision de la carte : torches posées, tokens porteurs, et vision propre des joueurs. */
+/** Sources de lumière/vision de la carte : torches posées, objets lumineux (`TileDef.light`, au centre de l'empreinte), tokens porteurs, et vision propre des joueurs. */
 export function lightSources(map: MapDef, tokens: Token[]): Light[] {
   const base = VISION[map.vision].radius
   return [
     ...map.lights,
+    ...(map.objects ?? []).filter(o => TILE[o.id]?.light).map(o => {
+      const { w, d, light } = TILE[o.id], [w2, d2] = o.rot % 2 ? [d, w] : [w, d]
+      return { x: o.x + (w2 - 1) / 2, y: o.y + (d2 - 1) / 2, radius: light! }
+    }),
     ...tokens.filter(t => t.mapId === map.id && (t.light > 0 || t.playerId))
       .map(t => ({ x: t.x, y: t.y, radius: t.playerId ? Math.max(base, t.light) : t.light })),
   ]

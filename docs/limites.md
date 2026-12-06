@@ -16,6 +16,9 @@ Recenser ici chaque `// shortcut:` du code (chercher `grep -rn "shortcut:" src`)
 | `src/ui/autoDecor.ts` `detectDecor` | Détection du décor approximative, par couleurs seulement (pas de formes) : planches rouges prises pour des buissons, gravier pour des rochers, etc. Le MJ corrige au pinceau | Si les cartes importées sont très variées (seuils par carte, ou vraie reconnaissance de formes) |
 | `src/ui/Decor3D.tsx` `Props3D` | Un mesh par pièce de décor (pas d'`InstancedMesh`) | Si une carte dépasse quelques centaines d'éléments de décor |
 | `src/ui/Map3D.tsx` (toile du mode scène) | En mode scène, la toile de fond verticale n'est pas couverte par le masque d'obscurité : seul l'éclairage l'assombrit | Si le mode scène sert en pénombre/grotte (masquer ou noircir la toile pour les joueurs) |
+| `scripts/kenney.mjs` (`build`) | Animations des modèles ignorées : les portes du donjon restent figées fermées | Si une porte doit s'ouvrir en jeu |
+| `scripts/kenney.mjs` (rives) | Pas de coin intérieur de rive (`ground_riverCornerSmall`) : un lac concave garde un angle droit | Si l'éditeur de cartes en tuiles en a besoin |
+| `src/ui/Tiles3D.tsx` `Tiles3D` | Objets en tuiles non instanciés (un clone par objet, pour l'estomper seul) ; le sol est regroupé et ses matrices recalculées à chaque changement de `map.tiles` | Si une carte dépasse quelques centaines d'objets ou si peindre le sol rame |
 
 ## Autres limites
 
@@ -23,12 +26,16 @@ Recenser ici chaque `// shortcut:` du code (chercher `grep -rn "shortcut:" src`)
 - XP de fin de combat partagée à parts égales (division entière).
 - Pas de serveur TURN : certains réseaux (entreprise, 4G) peuvent bloquer le pair‑à‑pair. Le relais de signalisation PeerJS public doit être joignable.
 - L'onglet de l'hôte doit rester ouvert pendant la partie.
-- Carte 3D plate (pas de relief). Pinceau de brouillard en 2D seulement.
+- Carte 3D plate (pas de relief).
 - Décor 3D : la transparence « cache un pion » teste seulement la distance de trois points de l'axe vertical de l'élément au segment caméra → pion (un mur long peut cacher un pion sans s'estomper).
+- Objets en tuiles : un joueur voit l'objet entier dès qu'une case de son empreinte est visible (`shownObjects`), et les toits dépassent du masque d'obscurité (masque à 0,08, plat). Pas de ligne de vue : une maison ne bloque pas la vision.
+- Vue 2D des cartes en tuiles : au début d'un glisser de pion, la caméra peut glisser d'un ou deux pixels (`OrbitControls` reçoit l'appui avant d'être désactivé ; amortissement).
 - Décor à `size` > 1 (grand arbre 3×3 de la détection) : un élément = une case d'ancrage. Un joueur le voit si la case d'ancrage est visible (`shownProps`) et le pinceau ne gomme que cette case.
 - Mode scène 3D : toile de fond plane (pas incurvée), sans brouillard propre ; le brouillard ne couvre que le sol.
 - Figurines `.glb` compressées Draco : le décodeur vient du CDN de Google (hors ligne → cylindre de repli).
 - Bundle JS ~1,4 Mo (three.js) : la 3D pourrait être chargée à la demande.
+- Catalogue des tuiles (`src/game/tiles.ts`) : ni tonneau, ni caisse, ni coffre, ni torche murale dans les quatre packs Kenney retenus (jarres, bûches, lanterne et feu de camp à la place). Piocher dans un autre pack Kenney CC0 (ex. Survival Kit, Furniture Kit) si besoin.
+- Modèles Kenney : orientation (avant vers +z, sens des couloirs et escaliers) établie par analyse des sommets, pas vérifiée dans un rendu.
 
 ## Pas encore fait
 
