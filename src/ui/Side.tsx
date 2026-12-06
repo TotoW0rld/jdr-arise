@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { activeTokenId, tokenHp, tokenName } from '../game/reducer'
-import { ATTRS, type Attr, type GameState, type LogEntry, type Player } from '../game/types'
+import { ATTRS, DICE_SKINS, type Attr, type GameState, type LogEntry, type Player } from '../game/types'
 import { dispatch } from '../net/session'
+import { diceAudio, setDiceAudio } from './diceSound'
+import { DiceSkinPicker } from './DiceSkinPicker'
 import { Btn, Win } from './kit'
 
 const KIND: Record<LogEntry['kind'], string> = { roll: 'text-gold', skill: 'text-accent', system: 'text-dim', mj: 'text-fuchsia-300', hp: 'text-hp' }
@@ -25,6 +27,10 @@ export function Dice({ me }: { me: Player }) {
   const [count, setCount] = useState(1)
   const [mod, setMod] = useState(0)
   const [hidden, setHidden] = useState(false) // MJ seulement : reste coché entre les lancers
+  const [skinOpen, setSkinOpen] = useState(false)
+  const [audio, setAudio] = useState(diceAudio) // réglage local (localStorage), jamais synchronisé
+  const sound = (p: { volume?: number; muted?: boolean }) => { setDiceAudio(p); setAudio(diceAudio()) }
+  const skin = me.diceSkin ?? 'classique'
   const c = me.character
   return (
     <Win title="Dés">
@@ -52,6 +58,24 @@ export function Dice({ me }: { me: Player }) {
                 <Btn key={a} className="px-0! text-xs uppercase" title={`${ATTRS[a]} ${c.attrs[a]}`}
                   onClick={() => dispatch({ type: 'roll', sides: 20, count: 1, mod: Math.floor(c.attrs[a] / 10) + mod, label: ATTRS[a], hidden })}>{a}</Btn>
               ))}
+            </div>
+          </div>
+        )}
+        <Btn className="w-full text-left" aria-expanded={skinOpen} onClick={() => setSkinOpen(o => !o)}>
+          Skin : <span className="text-accent">{DICE_SKINS[skin]}</span> <span className="float-right text-dim" aria-hidden>{skinOpen ? '▴' : '▾'}</span>
+        </Btn>
+        {skinOpen && (
+          <div className="space-y-2">
+            <DiceSkinPicker skin={skin} />
+            <div className="flex items-center gap-2">
+              <label className="flex-1 flex items-center gap-2"><span className="label">Volume</span>
+                <input type="range" min={0} max={1} step={0.05} className="flex-1 accent-accent" value={audio.volume} disabled={audio.muted}
+                  onChange={e => sound({ volume: +e.target.value })} />
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input type="checkbox" className="accent-accent" checked={audio.muted} onChange={e => sound({ muted: e.target.checked })} />
+                <span className="label">Couper le son</span>
+              </label>
             </div>
           </div>
         )}

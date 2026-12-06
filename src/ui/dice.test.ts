@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { dieModel, facingLabel, restQuaternion, splitRoll } from './dice'
+import { DICE_SKINS } from '../game/types'
+import { BOUNCES, ROLL, SKINS, SKIN_SWATCH, contrast, dieModel, dropY, emitShare, facingLabel, restQuaternion, rollOutcome, splitRoll } from './dice'
 
 describe('dés 3D', () => {
   it('d100 = dizaines + unités, 100 = « 00 » + « 0 »', () => {
@@ -21,5 +22,43 @@ describe('dés 3D', () => {
         }
       }
     }
+  })
+
+  it('critique = max, échec = 1, pour un seul dé seulement', () => {
+    expect(rollOutcome(20, [20])).toBe('critique')
+    expect(rollOutcome(20, [1])).toBe('echec')
+    expect(rollOutcome(20, [12])).toBeNull()
+    expect(rollOutcome(100, [100])).toBe('critique')
+    expect(rollOutcome(100, [1])).toBe('echec')
+    expect(rollOutcome(4, [4])).toBe('critique')
+    expect(rollOutcome(6, [6, 6])).toBeNull() // plusieurs dés : jamais
+    expect(rollOutcome(6, [1, 1])).toBeNull()
+    expect(rollOutcome(7, [7])).toBeNull() // dé sans modèle : rien d'affiché
+  })
+
+  it('les rebonds tombent au sol, avant l\'arrêt', () => {
+    expect(BOUNCES).toHaveLength(3)
+    for (const t of BOUNCES) {
+      expect(t).toBeGreaterThan(0)
+      expect(t).toBeLessThan(ROLL)
+      expect(dropY(t / ROLL)).toBeCloseTo(0, 6)
+      expect(dropY(t / ROLL - 0.05)).toBeGreaterThan(0.01) // vraie remontée entre deux rebonds
+    }
+    expect(dropY(1)).toBe(0)
+  })
+
+  it('chaque skin : chiffre lisible sur sa plaque, pastille et réglages', () => {
+    for (const s of Object.keys(DICE_SKINS) as (keyof typeof DICE_SKINS)[]) {
+      const k = SKINS[s]
+      expect(contrast(k.face, k.ink), s).toBeGreaterThanOrEqual(4.5)
+      expect(SKIN_SWATCH[s]).toContain('gradient')
+      expect(k.bodyAlpha).toBeGreaterThan(0.3) // la plaque du chiffre est opaque, le reste pas invisible
+    }
+    expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5)
+  })
+
+  it('20 dés n\'émettent pas 20 fois plus de particules', () => {
+    expect(emitShare(1)).toBe(1)
+    expect(emitShare(20) * 20).toBeLessThanOrEqual(4)
   })
 })

@@ -84,4 +84,3 @@ Les modèles nature sont déjà en 3D complète, à taille réelle (1 case = 1 m
 
 - Bestiaire et catalogue d'objets depuis les docs Drive « Ennemis/boss » et « Objet/Sort/Compétence ». En attente : un ami prépare le bestiaire, le fournir avant de coder.
 - Système de maîtrise et capture du Dompteur (doc « Plan Base »).
-- Skins de dés (apparence au choix pour les dés 3D), idée à faire plus tard.

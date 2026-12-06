@@ -108,7 +108,7 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
 
       <Toasts log={state.log} muted={!!levelUp} />
       {levelUp && c && <LevelUp {...levelUp} subUnlock={Object.keys(CLASSES[c.classId].subclasses).length > 0 && levelUp.from < CLASSES[c.classId].subclassUnlockLevel && levelUp.level >= CLASSES[c.classId].subclassUnlockLevel} onClose={() => setLevelUp(null)} />}
-      {c && sheet && !viewing && <Sheet c={c} model={me.model} showLocked={isMj} tab={sheet} setTab={setSheet} onClose={() => setSheet(null)} changeClass={() => { setSheet(null); setPicking(true) }} />}
+      {c && sheet && !viewing && <Sheet c={c} model={me.model} diceSkin={me.diceSkin} showLocked={isMj} tab={sheet} setTab={setSheet} onClose={() => setSheet(null)} changeClass={() => { setSheet(null); setPicking(true) }} />}
       {viewing && state.players[viewing]?.character && <Sheet c={state.players[viewing].character!} playerId={viewing} showLocked tab={sheet ?? 'profil'} setTab={setSheet} onClose={() => { setViewing(null); setSheet(null) }} />}
       {/* un joueur sans fiche doit en choisir une ; le MJ peut s'en passer */}
       {(picking || (!c && !isMj)) && <CharacterPicker playerName={me.name} onClose={c || isMj ? () => setPicking(false) : undefined} />}

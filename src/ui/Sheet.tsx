@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { defense, importCharacter, maxHp, maxMp, mpRegen, newCharacter, power, rank, unlockedSkills, xpNeeded } from '../game/rules'
-import { ATTRS, CLASSES, SLOTS, type Attr, type Character, type ClassId, type Skill, type Slot } from '../game/types'
+import { ATTRS, CLASSES, SLOTS, type Attr, type Character, type ClassId, type DiceSkin, type Skill, type Slot } from '../game/types'
 import { dispatch } from '../net/session'
+import { DiceSkinPicker } from './DiceSkinPicker'
 import { Btn, ModelField, Modal, download, readFile } from './kit'
 
 export type SheetTab = 'profil' | 'competences' | 'inventaire'
@@ -51,7 +52,7 @@ export function CharacterPicker({ playerName, onClose }: { playerName: string; o
   )
 }
 
-function Profil({ c, changeClass, playerId, model }: { c: Character; changeClass?: () => void; playerId?: string; model?: string }) {
+function Profil({ c, changeClass, playerId, model, diceSkin }: { c: Character; changeClass?: () => void; playerId?: string; model?: string; diceSkin?: DiceSkin }) {
   const ro = !changeClass
   const def = CLASSES[c.classId]
   const r = rank(c.level)
@@ -79,6 +80,7 @@ function Profil({ c, changeClass, playerId, model }: { c: Character; changeClass
           <input className="input mt-1" defaultValue={c.atk} maxLength={20} readOnly={ro} onBlur={e => dispatch({ type: 'patchChar', atk: e.target.value })} />
         </label>
         {!ro && <ModelField label="Importer ma figurine 3D (.glb)" model={model} onChange={m => dispatch({ type: 'setModel', model: m })} />}
+        {!ro && <div><div className="label mb-1">Skin de mes dés</div><DiceSkinPicker skin={diceSkin ?? 'classique'} /></div>}
         <div className="flex gap-2 flex-wrap pt-2">
           <Btn onClick={() => download(`fiche-${c.name}.json`, c)}>Exporter la fiche</Btn>
           {changeClass && <Btn danger onClick={changeClass}>Changer de fiche…</Btn>}
@@ -234,7 +236,7 @@ function Inventaire({ c, ro }: { c: Character; ro: boolean }) {
   )
 }
 
-export function Sheet({ c, tab, setTab, onClose, changeClass, playerId, model, showLocked = false }: { c: Character; model?: string; showLocked?: boolean; tab: SheetTab; setTab: (t: SheetTab) => void; onClose: () => void; changeClass?: () => void; playerId?: string }) {
+export function Sheet({ c, tab, setTab, onClose, changeClass, playerId, model, diceSkin, showLocked = false }: { c: Character; model?: string; diceSkin?: DiceSkin; showLocked?: boolean; tab: SheetTab; setTab: (t: SheetTab) => void; onClose: () => void; changeClass?: () => void; playerId?: string }) {
   // sans changeClass = fiche d'un autre (vue MJ) : lecture seule, les actions du moteur visent toujours le perso de l'émetteur
   const tabs: [SheetTab, string][] = [['profil', 'Profil'], ['competences', 'Compétences'], ['inventaire', 'Inventaire & équipement']]
   return (
@@ -242,7 +244,7 @@ export function Sheet({ c, tab, setTab, onClose, changeClass, playerId, model, s
       <div className="flex gap-1.5 mb-4" role="tablist">
         {tabs.map(([id, label]) => <Btn key={id} role="tab" aria-selected={tab === id} on={tab === id} onClick={() => setTab(id)}>{label}</Btn>)}
       </div>
-      {tab === 'profil' && <Profil c={c} changeClass={changeClass} playerId={playerId} model={model} />}
+      {tab === 'profil' && <Profil c={c} changeClass={changeClass} playerId={playerId} model={model} diceSkin={diceSkin} />}
       {tab === 'competences' && <Competences c={c} showLocked={showLocked} ro={!changeClass} />}
       {tab === 'inventaire' && <Inventaire c={c} ro={!changeClass} />}
     </Modal>

@@ -3,7 +3,7 @@ import {
   actionBar, defense, endTurnTick, fullRest, gainXp, importCharacter, maxHp, maxMp, power, rollDice, sanitizeItem, skillEffect, uid,
 } from './rules'
 import {
-  ATTRS, CLASSES, PROPS, TORCH_RADIUS, VISION, type Attr, type Character, type GameState, type Item, type LogEntry, type MapDef,
+  ATTRS, CLASSES, DICE_SKINS, PROPS, TORCH_RADIUS, VISION, type Attr, type Character, type DiceSkin, type GameState, type Item, type LogEntry, type MapDef,
   type MapMode, type MapObject, type MapProp, type MapZone, type PropKind, type Role, type Slot, type Step, type Token, type Vision,
 } from './types'
 import { TILE, type TileDef } from './tiles'
@@ -29,6 +29,7 @@ export type Action =
   | { type: 'setLight'; tokenId: string; on: boolean }
   | { type: 'endTurn' }
   | { type: 'setModel'; tokenId?: string; model: string | null } // joueur : sa figurine ; MJ : celle du token visé
+  | { type: 'setDiceSkin'; skin: DiceSkin } // skin de dés de l'émetteur (joueur ou MJ)
   // MJ
   | { type: 'setRole'; playerId: string; role: Role }
   | { type: 'addMonster'; monster: { name: string; hp: number; init: number; xp: number; atk: string; model?: string }; x: number; y: number }
@@ -312,6 +313,12 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       else delete target.model
       break
     }
+    case 'setDiceSkin': {
+      if (!actor || !Object.hasOwn(DICE_SKINS, action.skin)) break
+      if (action.skin === 'classique') delete actor.diceSkin
+      else actor.diceSkin = action.skin
+      break
+    }
     case 'setRole':
       if (s.players[action.playerId] && (action.role === 'mj' || action.role === 'joueur')) {
         s.players[action.playerId].role = action.role
@@ -413,7 +420,7 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       const who = c?.name ?? actor.name
       const hidden = isMj && action.hidden === true // un joueur ne peut pas cacher son jet : drapeau ignoré
       log('roll', `${hidden ? '(caché) ' : ''}${who} lance ${count}d${sides}${mod ? (mod > 0 ? `+${mod}` : mod) : ''}${action.label ? ` (${txt(action.label, 30)})` : ''} → ${r.total + mod} ${count > 1 || mod ? r.detail : ''}`,
-        { dice: { sides, values: r.rolls, mod }, ...(hidden && { to: actorId, hidden: true as const }) })
+        { dice: { sides, values: r.rolls, mod, ...(actor?.diceSkin && { skin: actor.diceSkin }) }, ...(hidden && { to: actorId, hidden: true as const }) })
       break
     }
     case 'moveToken': {

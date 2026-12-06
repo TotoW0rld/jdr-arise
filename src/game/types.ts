@@ -50,8 +50,14 @@ export interface Character {
   atk: string // attaque de base, ex. "1d8"
 }
 export type Role = 'mj' | 'joueur'
+export type DiceSkin = 'classique' | 'acier' | 'obsidienne' | 'cristal' | 'systeme' | 'monarque' | 'or' | 'givre' | 'flamme'
+export const DICE_SKINS: Record<DiceSkin, string> = {
+  classique: 'Classique', acier: 'Acier', obsidienne: 'Obsidienne', cristal: 'Cristal de mana', systeme: 'Système',
+  monarque: 'Ombre du Monarque', or: 'Or royal', givre: 'Givre', flamme: 'Flamme',
+}
 export interface Player { id: string; name: string; role: Role; character: Character | null; connected: boolean
   model?: string // id d'asset de la figurine 3D (.glb) dans session.assets, hors état
+  diceSkin?: DiceSkin // skin de dés choisi par la personne (joueur ou MJ) ; absent = classique
 }
 
 export interface Monster { name: string; hp: number; maxHp: number; init: number; xp: number; atk: string; model?: string }
@@ -99,7 +105,7 @@ export interface MapDef {
 }
 export interface Combat { order: { tokenId: string; init: number }[]; turn: number; round: number; xpPool: number }
 export interface LogEntry { id: number; kind: 'roll' | 'skill' | 'system' | 'mj' | 'hp'; text: string; to?: string; toast?: boolean
-  dice?: { sides: number; values: number[]; mod: number } // jet brut, pour l'animation des dés
+  dice?: { sides: number; values: number[]; mod: number; skin?: DiceSkin } // jet brut, pour l'animation des dés ; skin du lanceur (absent = classique)
   hidden?: true // jet caché du MJ (toujours avec `to`)
 }
 export interface Step { id: string; text: string; done: boolean }

@@ -165,6 +165,18 @@ test('roll : valeurs des dés dans le journal, jet caché réservé au MJ', () =
   expect(viewFor(s, 'p2').log.some(l => l.id === triche.id)).toBe(true)
 })
 
+test('skin de dés : par personne, porté par le jet, inconnu refusé', () => {
+  let s = run(setup(), 'p1', { type: 'setDiceSkin', skin: 'flamme' })
+  s = run(s, 'host', { type: 'setDiceSkin', skin: 'systeme' })
+  s = run(s, 'p1', { type: 'setDiceSkin', skin: 'pirate' as never })
+  expect([s.players.p1.diceSkin, s.players.host.diceSkin]).toEqual(['flamme', 'systeme'])
+  s = run(s, 'p1', { type: 'roll', sides: 20, count: 1, mod: 0 })
+  expect(s.log.at(-1)!.dice!.skin).toBe('flamme')
+  s = run(s, 'p1', { type: 'setDiceSkin', skin: 'classique' })
+  s = run(s, 'p1', { type: 'roll', sides: 20, count: 1, mod: 0 })
+  expect([s.players.p1.diceSkin, s.log.at(-1)!.dice!.skin]).toEqual([undefined, undefined])
+})
+
 test('spécialisation : niveau 20 + autorisation du MJ', () => {
   let s = run(setup(), 'host', { type: 'join', playerId: 'p2', name: 'Bob', role: 'joueur' })
   s = run(s, 'p2', { type: 'setCharacter', character: { ...newCharacter('healer', 'Bob'), level: 20 } })

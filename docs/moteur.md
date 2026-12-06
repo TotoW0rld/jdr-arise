@@ -28,11 +28,12 @@ Code : `src/game/reducer.ts`. Tests : `src/game/game.test.ts`. Ne tourne **que c
 | `useSkill {skillId \| null, targetId?}` | MP, cooldown, dégâts/soins auto sur la cible (soin : soi par défaut) |
 | `equip {itemId}` / `unequip {slot}` | Équipement |
 | `useItem {itemId}` / `dropItem {itemId}` | Consommable / jeter |
-| `roll {sides, count, mod, label?, hidden?}` | Jet de dés ; l'entrée de journal porte `dice {sides, values, mod}` (valeurs tirées par le moteur, l'animation 3D ne tire rien). `hidden` (MJ seulement, ignoré pour un joueur) → entrée privée `to: actorId`, `hidden: true`, texte « (caché) » : filtrée par `viewFor` pour les joueurs, visible de tous les MJ |
+| `roll {sides, count, mod, label?, hidden?}` | Jet de dés ; l'entrée de journal porte `dice {sides, values, mod, skin?}` (valeurs tirées par le moteur, l'animation 3D ne tire rien ; `skin` = `Player.diceSkin` du lanceur au moment du jet, absent = classique : tout le monde voit le skin de celui qui lance). `hidden` (MJ seulement, ignoré pour un joueur) → entrée privée `to: actorId`, `hidden: true`, texte « (caché) » : filtrée par `viewFor` pour les joueurs, visible de tous les MJ |
 | `moveToken {tokenId, x, y}` | Son token (MJ : tous). Joueur vers une case de `lockedCells` (zone pas débloquée) → refusé, « Zone inexplorée » (vérifié en premier : ne trahit pas un objet plein caché) ; vers une case de `blockedCells` (carte en tuiles) → refusé, « Case infranchissable » ; le MJ passe partout. Un pion de joueur déplacé débloque les zones proches (`unlockAround`). Pas d'autre limite de déplacement (ni distance, ni tour de combat) |
 | `setLight {tokenId, on}` | Torche portée |
 | `endTurn` | Fin de son tour (MJ : passe n'importe quel tour) |
 | `setModel {tokenId?, model}` | Figurine 3D : `model` = id d'asset (≤ 40 car., dans `session.assets`, existence non vérifiée) ou `null` pour retirer. Joueur : son `Player.model` (tokenId ignoré). MJ : `tokenId` monstre → `Monster.model`, token joueur → `Player.model` du joueur, sans tokenId → le sien |
+| `setDiceSkin {skin}` | Skin de dés de l'émetteur, joueur ou MJ (`Player.diceSkin`, `DiceSkin` / `DICE_SKINS` de `types.ts`, tous libres) ; skin inconnu ignoré ; `'classique'` retire le champ. Sauvegardé avec la partie |
 
 **MJ** :
 
