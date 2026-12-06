@@ -34,6 +34,7 @@ C'est le premier écran, avec le titre **SYSTÈME** et le sous-titre « Jeu de r
 ### Messages en bas
 - **Connexion au relais…** : connexion en cours.
 - Un message rouge s'affiche si la connexion échoue, par exemple avec un code inconnu.
+- Si le lien direct avec l'hôte ne s'ouvre pas en 15 secondes, le message « Impossible d'établir la connexion directe avec l'hôte… » s'affiche : vos deux réseaux sont trop fermés (souvent la 4G ou un réseau d'entreprise). Essaie depuis un autre réseau, une box en Wi-Fi par exemple.
 
 ---
 
@@ -51,6 +52,7 @@ La carte occupe tout l'écran, et les fenêtres flottent par-dessus. Entre deux 
 - **2D** / **3D** : change la vue de la carte. Ce choix ne concerne que toi.
 - **Journal** : affiche ou cache la colonne de droite (Journal et Dés).
 - **Créer ma fiche** : présent seulement si tu n'as pas de fiche. Il ouvre le choix du personnage.
+- **Redevenir MJ** : présent seulement pour l'hôte quand il est passé joueur. Il lui rend le rôle de MJ.
 - **Guide** : ouvre ce guide dans un nouvel onglet.
 - **Quitter** : te fait quitter la partie, après une confirmation :
   - pour l'hôte : « Fermer la partie ? Les joueurs seront déconnectés ; la sauvegarde reste dans ce navigateur. » ;
@@ -472,7 +474,7 @@ Sans joueur ayant une fiche, il affiche « Aucun joueur n'a encore de fiche. ».
   - une pastille verte pour « Connecté », grise pour « Hors ligne » ;
   - « · hôte » après le nom de l'hôte ;
   - **Fiche** : la fiche du joueur en lecture seule ;
-  - **Nommer MJ** / **MJ → Joueur** : change le rôle.
+  - **Nommer MJ** / **MJ → Joueur** : change le rôle. Il faut toujours au moins un MJ : le bouton **MJ → Joueur** n'apparaît pas pour le dernier MJ.
 - **Exporter la sauvegarde (.json)** : réservé à l'hôte. Les autres voient « La partie est sauvegardée automatiquement chez l'hôte ; lui seul peut l'exporter. »
 
 ---

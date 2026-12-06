@@ -6,11 +6,13 @@ import { initialState, reduce, viewFor, type Action } from '../game/reducer'
 import { uid } from '../game/rules'
 import type { GameState, Role } from '../game/types'
 import { GLB_PREFIX, isAssetId, isImage, isModel, MAX_MODEL_BYTES } from './assets'
+import { hasTurn, rtcConfig } from './ice'
 import { saveGame, savedHost, type Save } from './storage'
 
 export { MAX_MODEL_BYTES }
 
 const PREFIX = 'jdr-arise-v1-'
+const JOIN_TIMEOUT = 15_000
 
 type Msg =
   | { t: 'hello'; name: string; role: Role }
@@ -73,7 +75,7 @@ export function hostGame(name: string, role: Role, save?: Save) {
   for (const p of Object.values(state.players)) p.connected = false
   set({ status: 'connecting', isHost: true, me, state, assets: { ...save?.assets }, error: undefined })
 
-  const p = peer = new Peer(PREFIX + code)
+  const p = peer = new Peer(PREFIX + code, { config: rtcConfig() })
   // 'open' est réémis après une reconnexion au relais : on ne rejoint qu'une fois
   p.on('open', () => { if (peer === p && session.status === 'connecting') { set({ status: 'online' }); apply({ type: 'join', playerId: me, name, role }, me) } })
   p.on('disconnected', () => { if (peer === p) p.reconnect() }) // perte du relais : les liens déjà établis survivent
@@ -128,7 +130,7 @@ export function joinGame(code: string, name: string, role: Role) {
   code = code.trim().toUpperCase()
   if (!wasOnline) set({ status: 'connecting', isHost: false, me: playerIdOf(name), state: null, assets: {}, error: undefined })
   // en cas de coupure on retente en boucle : l'hôte peut simplement être en train de relancer la partie
-  const p = peer = new Peer()
+  const p = peer = new Peer({ config: rtcConfig() })
   const lost = () => {
     if (peer !== p || !session.state) return // événement d'une tentative précédente
     set({ status: 'lost' })
@@ -143,7 +145,17 @@ export function joinGame(code: string, name: string, role: Role) {
   p.on('open', () => {
     if (peer !== p) return
     const conn = hostConn = p.connect(PREFIX + code, { reliable: true })
-    conn.on('open', () => conn.send({ t: 'hello', name, role } satisfies Msg))
+    // le relais a trouvé l'hôte mais le lien direct WebRTC peut ne jamais s'ouvrir (NAT symétrique sans TURN) : on n'attend pas indéfiniment
+    const timeout = setTimeout(() => {
+      if (peer !== p || conn.open) return
+      console.warn('[réseau] lien WebRTC non établi après 15 s, état ICE :', conn.peerConnection?.iceConnectionState)
+      if (session.state) return lost()
+      leaveGame()
+      set({ status: 'error', error: `Impossible d'établir la connexion directe avec l'hôte. Vos réseaux sont trop fermés (4G, box ou réseau d'entreprise)${hasTurn ? ', même via le relais' : ' et aucun relais TURN n\'est configuré'}. Essayez depuis un autre réseau (une box en Wi-Fi par exemple).` })
+    }, JOIN_TIMEOUT)
+    conn.on('open', () => { clearTimeout(timeout); conn.send({ t: 'hello', name, role } satisfies Msg) })
+    conn.on('iceStateChanged', st => console.info('[réseau] état ICE :', st))
+    conn.on('error', e => console.warn('[réseau] erreur du lien avec l\'hôte :', e.type, e.message))
     conn.on('data', raw => {
       const msg = raw as Msg
       if (peer !== p) return

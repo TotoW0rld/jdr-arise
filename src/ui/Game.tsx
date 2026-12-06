@@ -100,6 +100,7 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
           </div>
           <Btn on={side} aria-pressed={side} onClick={() => setSide(!side)}>Journal</Btn>
           {!c && <Btn onClick={() => setPicking(true)}>Créer ma fiche</Btn>}
+          {session.isHost && !isMj && <Btn title="L'hôte peut toujours reprendre le rôle de MJ" onClick={() => dispatch({ type: 'setRole', playerId: me.id, role: 'mj' })}>Redevenir MJ</Btn>}
           <a className="btn" href={`${import.meta.env.BASE_URL}guide.html`} target="_blank" rel="noopener" title="Guide du jeu (nouvel onglet)">Guide</a>
           <Btn danger onClick={quit}>Quitter</Btn>
         </Win>

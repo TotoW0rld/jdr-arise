@@ -41,7 +41,7 @@ Code : `src/game/reducer.ts`. Tests : `src/game/game.test.ts`. Ne tourne **que c
 
 | Action | Effet |
 |---|---|
-| `setRole {playerId, role}` | Délègue / retire le rôle MJ (hôte ou MJ) |
+| `setRole {playerId, role}` | Délègue / retire le rôle MJ (hôte ou MJ). Refusé si on retire le dernier MJ (« Il faut au moins un MJ ») ; l'hôte peut toujours se renommer MJ, même redevenu joueur |
 | `addMonster {monster, x, y}` / `removeToken` | Monstres (`monster.model?` : id de figurine, validé comme pour `setModel`) |
 | `applyHp {tokenId, delta}` | Dégâts (<0, `fx: hit` via `changeHp`) / soins (>0) manuels |
 | `monsterAttack {tokenId, targetId}` | Jet d'attaque du monstre (`fx: attack` sur le monstre), défense déduite |

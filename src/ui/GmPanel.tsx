@@ -429,7 +429,8 @@ function SessionTab({ state, players, isHost, viewSheet }: { state: GameState; p
             <span className={`w-2 h-2 rounded-full ${p.connected ? 'bg-emerald-400' : 'bg-dim'}`} title={p.connected ? 'Connecté' : 'Hors ligne'} />
             <span className="flex-1 truncate">{p.name}{p.id === state.hostId && <span className="text-dim"> · hôte</span>}</span>
             {p.character && <Btn className="py-0!" title={`Voir la fiche de ${p.character.name}`} onClick={() => viewSheet(p.id)}>Fiche</Btn>}
-            <Btn className="py-0!" onClick={() => dispatch({ type: 'setRole', playerId: p.id, role: p.role === 'mj' ? 'joueur' : 'mj' })}>{p.role === 'mj' ? 'MJ → Joueur' : 'Nommer MJ'}</Btn>
+            {!(p.role === 'mj' && players.filter(q => q.role === 'mj').length < 2) && // le dernier MJ ne peut pas se retirer
+              <Btn className="py-0!" onClick={() => dispatch({ type: 'setRole', playerId: p.id, role: p.role === 'mj' ? 'joueur' : 'mj' })}>{p.role === 'mj' ? 'MJ → Joueur' : 'Nommer MJ'}</Btn>}
           </li>
         ))}
       </ul>

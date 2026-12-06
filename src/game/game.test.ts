@@ -62,6 +62,21 @@ test('droits : un joueur ne peut pas jouer au MJ, un seul MJ à la connexion', (
   expect(run(moved, 'p1', { type: 'moveToken', tokenId: gob.id, x: 0, y: 5 }).tokens.find(t => t.monster)!.x).toBe(3)
 })
 
+test('rôles : le dernier MJ ne peut pas se retirer, l\'hôte peut toujours redevenir MJ', () => {
+  const s = setup()
+  const alone = run(s, 'host', { type: 'setRole', playerId: 'host', role: 'joueur' })
+  expect(alone.players.host.role).toBe('mj')
+  expect(alone.log.at(-1)).toMatchObject({ text: 'Il faut au moins un MJ', to: 'host' })
+  // un autre MJ nommé : l'hôte peut passer joueur, puis reprendre le rôle sans être MJ
+  const demoted = run(s, 'host', { type: 'setRole', playerId: 'p1', role: 'mj' }, { type: 'setRole', playerId: 'host', role: 'joueur' })
+  expect(demoted.players.host.role).toBe('joueur')
+  expect(run(demoted, 'host', { type: 'setRole', playerId: 'host', role: 'mj' }).players.host.role).toBe('mj')
+  // le MJ restant (non hôte) ne peut pas non plus se retirer ; un joueur non hôte ne peut pas se nommer MJ
+  expect(run(demoted, 'p1', { type: 'setRole', playerId: 'p1', role: 'joueur' }).players.p1.role).toBe('mj')
+  const back = run(s, 'host', { type: 'setRole', playerId: 'host', role: 'mj' })
+  expect(run(back, 'p1', { type: 'setRole', playerId: 'p1', role: 'mj' }).players.p1.role).toBe('joueur')
+})
+
 test('compétence : mana, cooldown, soin auto, puis fin de tour', () => {
   let s = setup()
   s.players.p1.character!.hp = 1

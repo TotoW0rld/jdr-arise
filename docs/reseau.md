@@ -9,6 +9,15 @@ Code : `src/net/session.ts`, `src/net/storage.ts`, `src/net/assets.ts` (validati
 - Joueur : `joinGame(code, name, role)` se connecte à cet identifiant, envoie `hello`. Le relais ne sert qu'à la mise en relation, le jeu passe en WebRTC direct.
 - Reconnexion : un `hello` avec un pseudo déjà connecté remplace l'ancienne connexion (fermée sans `leave`) et retrouve la même fiche. Seuls le pseudo vide et celui du MJ hôte sont refusés. À `pagehide`, le `Peer` est détruit pour fermer la connexion aussitôt.
 - Perte de connexion côté joueur → statut `lost`, nouvelle tentative toutes les 3 s.
+- Délai de connexion (`JOIN_TIMEOUT`, 15 s, dans `joinGame`) : le relais peut trouver l'hôte (pas d'erreur `peer-unavailable`) sans que le lien WebRTC ne s'ouvre jamais (NAT symétrique, 4G, sans TURN). Passé ce délai : statut `error` avec un message clair à la connexion, ou nouvelle tentative si la partie était déjà en cours. L'état ICE est écrit dans la console (`[réseau] état ICE`, erreurs du lien) pour le diagnostic.
+
+## Serveurs ICE (`src/net/ice.ts`)
+
+- `rtcConfig()` est passé aux deux `Peer` (`hostGame` et `joinGame`) : STUN Google, plus un relais TURN si `VITE_TURN_URLS` (URLs séparées par des virgules), `VITE_TURN_USERNAME` et `VITE_TURN_CREDENTIAL` sont définies au build. Vides : STUN seul (`hasTurn` faux).
+- En local : copier `.env.example` en `.env.local` (non commité, `*.local` dans `.gitignore`) et le remplir, puis relancer `npm run dev`.
+- GitHub Pages : créer les trois **secrets du dépôt** du même nom (Settings › Secrets and variables › Actions). `.github/workflows/pages.yml` les passe à `npm run build` ; absents = STUN seul.
+- Test du relais : ajouter `?relay` à l'URL (des deux côtés) force `iceTransportPolicy: 'relay'`, donc uniquement TURN : si la partie se rejoint ainsi, le relais fonctionne.
+- Les identifiants TURN finissent dans le bundle (site statique, voir limites.md).
 - `leaveGame()` ferme tout. En dev, `import.meta.hot.dispose` libère le Peer au rechargement à chaud.
 
 ## Messages (`Msg`)

@@ -14,7 +14,7 @@ Pseudo (mémorisé dans `localStorage` `arise.name`), créer une partie (rôle M
 
 - Carte plein écran en fond, panneaux par-dessus (`pointer-events` seulement sur les panneaux).
 - État d'UI **local, non synchronisé** : `selected` (token ciblé), `view` 2D/3D, `gmTool` (outil carte MJ), `sheet` (onglet de fiche ouvert), `picking` (choix de fiche), `side` (journal affiché), `moveMode` (mode de déplacement `MoveMode`, gardé dans `localStorage` `arise.moveMode`, défaut Marche ; passé au HUD et aux cartes `Map2D`/`Map3D` par la prop `moveMode`). Touches 1/2/3 = Marche / Course / Marche silencieuse (`useEffect` de `Game`, ignorées dans un champ et avec Ctrl/Alt/Méta).
-- Barre du haut : code (clic = copie), rôle, joueurs connectés, bascule 2D/3D, Journal, Créer ma fiche, Guide (nouvel onglet), Quitter.
+- Barre du haut : code (clic = copie), rôle, joueurs connectés, bascule 2D/3D, Journal, Créer ma fiche, Redevenir MJ (hôte passé joueur seulement), Guide (nouvel onglet), Quitter. `GmPanel` › Session masque « MJ → Joueur » pour le dernier MJ.
 - Bandeau initiative + mission sous la barre du haut.
 - Calque des dés 3D `DiceTray` (`Dice3D.tsx`, voir `carte.md`) entre la carte et les panneaux, en 2D comme en 3D.
 - Gauche : `GmPanel` (MJ uniquement). Droite : `Log` + `Dice`. Bas : `Hud` (si fiche) ; MJ sans fiche : petite fenêtre `MoveBar` seule en bas à droite.

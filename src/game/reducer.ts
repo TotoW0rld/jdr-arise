@@ -329,6 +329,8 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       break
     }
     case 'setRole':
+      // la partie garde toujours un MJ (sinon plus personne ne peut rendre le rôle) ; l'hôte peut toujours se renommer MJ (droit vérifié plus haut)
+      if (action.role === 'joueur' && s.players[action.playerId]?.role === 'mj' && !Object.values(s.players).some(p => p.role === 'mj' && p.id !== action.playerId)) return deny('Il faut au moins un MJ')
       if (s.players[action.playerId] && (action.role === 'mj' || action.role === 'joueur')) {
         s.players[action.playerId].role = action.role
         log('system', `${s.players[action.playerId].name} est maintenant ${action.role === 'mj' ? 'Maître du Jeu' : 'Joueur'}`, { toast: true })
