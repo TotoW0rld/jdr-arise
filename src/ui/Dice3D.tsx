@@ -524,7 +524,7 @@ export function DiceTray({ log }: { log: LogEntry[] }) {
   if (!live && !keep) return null // pas de contexte WebGL tant qu'aucun dé n'a roulé
   return (
     <div className="absolute inset-0 pointer-events-none" aria-hidden data-tray>
-      <Canvas key={keep ? 'demo' : 'jeu'} frameloop={rolls.length || keep ? 'always' : 'demand'} camera={{ position: CAMERA, fov: 35 }} gl={keep ? { preserveDrawingBuffer: true } : undefined}
+      <Canvas key={keep ? 'demo' : 'jeu'} style={{ pointerEvents: 'none' }} /* R3F met pointer-events:auto sur son conteneur : le plateau gardé bloquerait la carte */ frameloop={rolls.length || keep ? 'always' : 'demand'} camera={{ position: CAMERA, fov: 35 }} gl={keep ? { preserveDrawingBuffer: true } : undefined}
         onCreated={({ camera, gl }) => { camera.lookAt(0, 0, 0); gl.localClippingEnabled = true; gl.domElement.dataset.dice = '' }}>
         {keep && <color attach="background" args={['#05070b']} />}
         <ambientLight intensity={1.1} />
