@@ -49,14 +49,37 @@ Skins de dés 3D (`SKINS` dans `src/ui/dice.ts`, détail dans `carte.md`) — bo
 | `.input` | Champs de saisie |
 | `.label` | Petit libellé en capitales |
 
+Bandeau d'outil carte actif (`GmPanel`) : liseré `accent`, fond `accent` 10 % (`bg-accent/10`), `<kbd>` Échap en `font-mono`.
+
+Accueil (`Lobby.tsx`, aucune nouvelle couleur : `accent`, `hp`, `mp`). Seuls `transform`/`opacity` bougent en boucle ; tout s'arrête sous `prefers-reduced-motion`.
+
+| Classe | Rôle |
+|---|---|
+| `.sys-bg` | Calque fixe du fond animé (enfants en `position: absolute`) |
+| `.sys-glow` | Lueur radiale `accent` 20 %, pulsée (`sys-pulse`, 6 s) |
+| `.sys-floor` | Sol quadrillé en perspective (`::before`, cases 48 px, trait `accent` 30 %), défile vers l'avant (`sys-scroll`, 3,2 s), fondu en haut par masque |
+| `.sys-scanlines` | Lignes de balayage blanches 2,5 % + vignettage noir |
+| `.sys-in` | Apparition : fondu + révélation de haut en bas (`clip-path`), délai `--d` |
+| `.sys-scan` | Trait `accent` lumineux qui balaie une fenêtre `.sys` à son apparition (même `--d`) |
+| `.sys-letter` | Lettre du titre qui tombe floutée puis se fixe, délai `--d` |
+| `.sys-glitch` | Lueur `accent` du titre + glitch bref toutes les 7 s (décalage `hp` / `mp`) |
+| `.sys-caret` | Curseur `_` clignotant après le texte |
+
+Infobulle riche et recharge des dés (aucune nouvelle couleur : `accent`, `hp`, `mp`, `gold`) :
+
+| Classe | Rôle |
+|---|---|
+| `.tip` | Infobulle `Tip` (avec `.sys`) : `position: fixed`, rendue dans `<body>` (portail), 16 rem, ombre portée, `z-index` 60, cachée (`visibility`) tant que `Tip` ne l'a pas placée |
+| `.roll-cd` | Jauge de recharge des dés : trait `accent` 2 px qui se vide (`transform: scaleX`, durée `--cd` = `ROLL_COOLDOWN_MS`), par paliers sous `prefers-reduced-motion` |
+
 Pastille « 3D » d'un objet à modèle 3D (`Mark3D`, `Sheet.tsx`) : `font-mono` 10 px, liseré `accent` à 60 %, texte `accent` (aucune nouvelle couleur).
 
 ## Composants de base (`kit.tsx`)
 
-`Win {title?, right?}` fenêtre · `Btn {on?, danger?}` bouton · `Bar {value, max, color, label?, slim?}` jauge (rôle `meter`) · `Modal {title, onClose?, wide?}` · `readFile(file, 'text'|'dataURL')` · `download(nom, data)` · `ModelField {label, model?, onChange}` import/retrait d'une figurine `.glb` (`addModel`, 5 Mo max ; erreur en `role="alert"`), utilisé par le panneau MJ et la fiche.
+`Win {title?, right?}` fenêtre · `Btn {on?, danger?}` bouton · `Bar {value, max, color, label?, slim?}` jauge (rôle `meter`) · `Modal {title, onClose?, wide?}` · `readFile(file, 'text'|'dataURL')` · `download(nom, data)` · `Tip {id, tip, onOpen?, className?}` infobulle riche immédiate (survol + focus, Échap ferme), placée au-dessus du déclencheur (dessous si pas la place) et recalée dans la fenêtre, recopie `--accent` du déclencheur ; le déclencheur porte `aria-describedby={id}` · `ModelField {label, model?, onChange}` import/retrait d'une figurine `.glb` (`addModel`, 5 Mo max ; erreur en `role="alert"`), utilisé par le panneau MJ et la fiche.
 
 ## Conventions
 
-- Toujours réutiliser `Win`/`Btn`/`Bar` plutôt que recréer un style.
+- Toujours réutiliser `Win`/`Btn`/`Bar`/`Tip` plutôt que recréer un style.
 - Accessibilité : `aria-label` sur les boutons-icônes, `role="tablist"/"tab"` pour les onglets, `role="alert"` pour les erreurs.
 - Confirmations (`confirm()`) avant toute action destructive (supprimer, quitter, repos long).

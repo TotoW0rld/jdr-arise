@@ -1,6 +1,7 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { blockedCells, cleanObjects, cleanZones, fitSize, initialState, objectCells, reduce, viewFor, type Action } from './reducer'
-import { gainXp, importCharacter, maxHp, maxMp, maxPm, newCharacter, rollDice, sanitizeItem, unlockedSkills } from './rules'
+import { gainXp, importCharacter, keptDice, maxHp, maxMp, maxPm, newCharacter, rollDice, sanitizeItem, unlockedSkills } from './rules'
+import { skillRange } from './ranges'
 import { ITEM_PRESETS } from './items'
 import { TILE } from './tiles'
 import { checkPath, findPath, pathCost, reachable } from './path'
@@ -8,6 +9,8 @@ import { CLASSES, type GameState, type MapDef, type MoveMode, type Token } from 
 import { isVisible, lightAt, lightSources, lockedCells, mapZones, seenTokens, zoneGrid } from './vision'
 
 const run = (s: GameState, actor: string, ...actions: Action[]) => actions.reduce((st, a) => reduce(st, a, actor), s)
+/** Oublie le dernier jet de chacun (cooldown ROLL_COOLDOWN_MS) : pour enchaîner des `roll` dans un test. */
+const cool = (s: GameState) => { for (const p of Object.values(s.players)) delete p.rolledAt; return s }
 function setup() {
   let s = initialState('TEST', 'host')
   s = run(s, 'host', { type: 'join', playerId: 'host', name: 'MJ', role: 'mj' }, { type: 'join', playerId: 'p1', name: 'Ana', role: 'mj' })
@@ -176,7 +179,7 @@ test('roll : valeurs des dés dans le journal, jet caché réservé au MJ', () =
   expect(viewFor(s, 'p1').log.some(l => l.id === secret.id)).toBe(false)
   expect(viewFor(s, 'host').log.some(l => l.id === secret.id)).toBe(true)
 
-  s = run(s, 'p1', { type: 'roll', sides: 20, count: 1, mod: 0, hidden: true })
+  s = run(cool(s), 'p1', { type: 'roll', sides: 20, count: 1, mod: 0, hidden: true })
   const triche = s.log.at(-1)!
   expect([triche.hidden, triche.to]).toEqual([undefined, undefined])
   expect(viewFor(s, 'p2').log.some(l => l.id === triche.id)).toBe(true)
@@ -189,7 +192,7 @@ test('skin de dés : par personne, porté par le jet, inconnu refusé', () => {
   expect([s.players.p1.diceSkin, s.players.host.diceSkin]).toEqual(['flamme', 'systeme'])
   s = run(s, 'p1', { type: 'roll', sides: 20, count: 1, mod: 0 })
   expect(s.log.at(-1)!.dice!.skin).toBe('flamme')
-  s = run(s, 'p1', { type: 'setDiceSkin', skin: 'classique' })
+  s = run(cool(s), 'p1', { type: 'setDiceSkin', skin: 'classique' })
   s = run(s, 'p1', { type: 'roll', sides: 20, count: 1, mod: 0 })
   expect([s.players.p1.diceSkin, s.log.at(-1)!.dice!.skin]).toEqual([undefined, undefined])
 })
@@ -577,7 +580,7 @@ test('combat : PM (3 + AGI/10), déduction, refus trop long ou hors tour, rechar
   expect([tooFar.tokens.find(t => t.playerId === 'p1')!.x, tooFar.log.at(-1)!.text]).toEqual([pj().x, 'Pas assez de PM (1 restant)'])
   s = run(s, 'p1', { type: 'endTurn' })
   expect(s.combat!.pm![gob().id]).toBe(3) // PM_BASE pour un monstre
-  expect(run(s, 'p1', { type: 'moveAlong', tokenId: pj().id, path: line(pj(), 1), mode: 'marche' }).log.at(-1)!.text).toBe("Ce n'est pas votre tour")
+  expect(run(s, 'p1', { type: 'moveAlong', tokenId: pj().id, path: line(pj(), 1), mode: 'marche' }).log.at(-1)!.text).toBe("Ce n'est pas ton tour")
   s = run(s, 'host', { type: 'moveAlong', tokenId: gob().id, path: line(gob(), 5), mode: 'marche' }) // MJ pas limité, jamais sous 0
   expect([gob().x, s.combat!.pm![gob().id]]).toEqual([8, 0])
   s = run(s, 'host', { type: 'endTurn' })
@@ -671,4 +674,128 @@ test('Item.model : gardé si connu, impose le slot du catalogue, retiré sinon',
   for (const p of ITEM_PRESETS) expect(sanitizeItem(p)).toMatchObject(p)
   const c = importCharacter({ classId: Object.keys(CLASSES)[0], equipment: { mainG: { name: 'Épée', model: 'epee' }, mainD: { name: 'Dague', model: 'dague' } } })
   expect([c.equipment.mainD?.model, c.equipment.mainG, c.inventory.map(i => i.model)]).toEqual(['dague', undefined, ['epee']])
+})
+
+/** Joueur Ana (healer) et un gobelin à `dx` cases à droite ; initiative du gobelin ≤ 0 : le joueur commence. */
+function duel(dx = 1, hp = 999) {
+  let s = setup()
+  const { x, y } = s.tokens[0]
+  s = run(s, 'host', { type: 'addMonster', monster: { name: 'Gob', hp, init: -20, xp: 0, atk: '1d4' }, x: x + dx, y })
+  return { s, pj: s.tokens.find(t => t.playerId === 'p1')!.id, gob: s.tokens.find(t => t.monster)!.id }
+}
+
+test('bug « au sol » : un joueur à 0 PV au début du combat garde sa place, son tour revient après un soin', () => {
+  let { s, pj, gob } = duel(3)
+  s = run(s, 'host', { type: 'applyHp', tokenId: pj, delta: -99 }, { type: 'startCombat' })
+  expect(s.combat!.order.map(o => o.tokenId).sort()).toEqual([pj, gob].sort()) // avant : le joueur à terre était retiré de l'ordre pour tout le combat
+  expect(s.combat!.order[s.combat!.turn].tokenId).toBe(gob) // son tour est sauté tant qu'il est à terre
+  s = run(s, 'host', { type: 'applyHp', tokenId: pj, delta: 5 }, { type: 'endTurn' })
+  expect([s.combat!.order[s.combat!.turn].tokenId, s.combat!.pm![pj]]).toEqual([pj, 3])
+  const at = s.tokens.find(t => t.id === pj)!
+  s = run(s, 'p1', { type: 'moveAlong', tokenId: pj, path: [[at.x, at.y], [at.x, at.y + 1]], mode: 'marche' })
+  expect(s.tokens.find(t => t.id === pj)!.y).toBe(at.y + 1)
+  // hors combat : rien ne bloque après un soin
+  s = run(s, 'host', { type: 'endCombat' }, { type: 'applyHp', tokenId: pj, delta: -99 }, { type: 'applyHp', tokenId: pj, delta: 3 })
+  s = run(s, 'p1', { type: 'moveAlong', tokenId: pj, path: [[at.x, at.y + 1], [at.x, at.y + 2]], mode: 'marche' })
+  expect(s.tokens.find(t => t.id === pj)!.y).toBe(at.y + 2)
+})
+
+test('useSkill : attaque sans cible refusée, soin sans cible sur soi, portée, arme', () => {
+  let { s, gob } = duel(3)
+  const noTarget = run(s, 'p1', { type: 'useSkill', skillId: null })
+  expect(noTarget.log.at(-1)).toMatchObject({ text: 'Choisis une cible', to: 'p1', toast: true })
+  s.players.p1.character!.hp = 1
+  expect(run(s, 'p1', { type: 'useSkill', skillId: 'h1' }).players.p1.character!.hp).toBeGreaterThan(1) // soin : sur soi
+  const far = run(s, 'p1', { type: 'useSkill', skillId: null, targetId: gob })
+  expect([far.log.at(-1)!.text, far.log.at(-1)!.to]).toEqual(['Hors de portée (1 case)', 'p1'])
+  s = run(s, 'host', { type: 'giveItem', playerId: 'p1', item: ITEM_PRESETS.find(i => i.model === 'arc'), equip: true })
+  s = run(s, 'p1', { type: 'useSkill', skillId: null, targetId: gob })
+  expect(s.log.find(l => l.kind === 'skill')!.text).toContain('Attaque (Arc court) : 1d8 →')
+  expect(s.tokens.find(t => t.id === gob)!.monster!.hp).toBeLessThan(999)
+  // le MJ n'est pas limité par la portée
+  const mj = structuredClone(duel(3).s); mj.players.p1.role = 'mj'
+  expect(run(mj, 'p1', { type: 'useSkill', skillId: null, targetId: gob }).log.at(-1)!.text).not.toBe('Hors de portée (1 case)')
+})
+
+test('portées : table par classe, défaut, sans effet = 0, arme main droite puis gauche', () => {
+  const c = (classId: 'assassin' | 'healer' | 'ranger' | 'guerrier') => newCharacter(classId, 'X')
+  expect([skillRange(c('assassin'), 'n2'), skillRange(c('assassin'), 'e1'), skillRange(c('ranger'), 'ar1'), skillRange(c('guerrier'), 'la1')]).toEqual([6, 1, 10, 2])
+  expect([skillRange(c('healer'), 'h1'), skillRange(c('healer'), 'e1')]).toEqual([6, 0]) // e1 du healer (Malédiction) : ni dégâts ni soin
+  const w = c('ranger')
+  expect(skillRange(w, null)).toBe(1)
+  w.equipment.mainG = { id: 'a', name: 'Arc', qty: 1, dice: '1d8', range: 6 }
+  expect(skillRange(w, null)).toBe(6)
+  w.equipment.mainD = { id: 'b', name: 'Dague', qty: 1, dice: '1d4', range: 1 }
+  expect(skillRange(w, null)).toBe(1) // main droite prioritaire
+  expect(sanitizeItem({ name: 'Arc', dice: '1d8', range: 99 })).toMatchObject({ dice: '1d8', range: 30 })
+  expect(sanitizeItem({ name: 'Truc', dice: 'beaucoup' })).not.toHaveProperty('dice')
+  expect([importCharacter({ classId: 'healer', actionsPerTurn: 9 }).actionsPerTurn, importCharacter({ classId: 'healer' }).actionsPerTurn]).toEqual([5, undefined])
+})
+
+test('combat : attaque et compétence à son tour, 1 action par tour (actionsPerTurn), MJ libre', () => {
+  let { s, pj, gob } = duel(1)
+  s = run(s, 'host', { type: 'startCombat' })
+  s = run(s, 'p1', { type: 'useSkill', skillId: null, targetId: gob })
+  const again = run(s, 'p1', { type: 'useSkill', skillId: null, targetId: gob })
+  expect(again.log.at(-1)).toMatchObject({ text: "Plus d'action ce tour", to: 'p1' })
+  const item = run(s, 'host', { type: 'giveItem', playerId: 'p1', item: { name: 'Potion', hp: '1' } })
+  expect(run(item, 'p1', { type: 'useItem', itemId: item.players.p1.character!.inventory[0].id }).log.at(-1)!.text).toContain('utilise Potion') // objet : hors limite
+  s.players.p1.character!.actionsPerTurn = 2
+  s = run(s, 'p1', { type: 'useSkill', skillId: null, targetId: gob })
+  expect(s.combat!.acts![pj]).toBe(2)
+  s = run(s, 'p1', { type: 'endTurn' })
+  expect(run(s, 'p1', { type: 'useSkill', skillId: null, targetId: gob }).log.at(-1)).toMatchObject({ text: "Ce n'est pas ton tour", to: 'p1' })
+  s = run(s, 'host', { type: 'endTurn' })
+  expect(s.combat!.acts![pj]).toBe(0) // remis à zéro au début de son tour
+  const mj = structuredClone(again); mj.players.p1.role = 'mj'
+  expect(run(mj, 'p1', { type: 'useSkill', skillId: null, targetId: gob }).combat!.acts![pj]).toBe(2)
+})
+
+test('roll : avantage / désavantage sur 1d20, ignoré sinon ; cooldown de 3 s', () => {
+  let s = setup()
+  const rnd = vi.spyOn(Math, 'random')
+  rnd.mockReturnValueOnce(0.2).mockReturnValueOnce(0.8) // 5 puis 17
+  s = run(s, 'p1', { type: 'roll', sides: 20, count: 1, mod: 3, adv: 'avantage' })
+  expect(s.log.at(-1)!.dice).toMatchObject({ values: [5, 17], kept: 1 })
+  expect(s.log.at(-1)!.text).toBe('Ana lance 1d20+3 — avantage : 5 / 17 → 17 (+3 = 20)')
+  expect(keptDice(s.log.at(-1)!.dice!)).toEqual([17])
+  rnd.mockReturnValueOnce(0.2).mockReturnValueOnce(0.8)
+  s = run(cool(s), 'p1', { type: 'roll', sides: 20, count: 1, mod: 0, adv: 'desavantage' })
+  expect([s.log.at(-1)!.dice!.kept, s.log.at(-1)!.text]).toEqual([0, 'Ana lance 1d20 — désavantage : 5 / 17 → 5'])
+  rnd.mockRestore()
+  s = run(cool(s), 'p1', { type: 'roll', sides: 6, count: 3, mod: 0, adv: 'avantage' })
+  expect(s.log.at(-1)!.dice!.values).toHaveLength(3)
+  expect(s.log.at(-1)!.dice).not.toHaveProperty('kept')
+  // cooldown, MJ compris
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+  s = run(cool(s), 'p1', { type: 'roll', sides: 6, count: 1, mod: 0 }, { type: 'roll', sides: 6, count: 1, mod: 0 })
+  expect(s.log.at(-1)).toMatchObject({ text: 'Attends avant de relancer', to: 'p1', toast: true })
+  s = run(s, 'host', { type: 'roll', sides: 6, count: 1, mod: 0 }, { type: 'roll', sides: 6, count: 1, mod: 0 })
+  expect(s.log.at(-1)!.to).toBe('host')
+  now.mockReturnValue(1_003_000)
+  expect(run(s, 'p1', { type: 'roll', sides: 6, count: 1, mod: 0 }).log.at(-1)!.kind).toBe('roll')
+  now.mockRestore()
+})
+
+test('initiative manuelle : demande, jet du joueur une fois, saisie MJ, ordre, annulation', () => {
+  let { s, pj, gob } = duel(2)
+  s = run(s, 'host', { type: 'prepareCombat' })
+  expect(s.initiative).toEqual({ entries: { [pj]: null, [gob]: null } })
+  expect(s.log.at(-1)).toMatchObject({ text: 'Lance ton initiative', to: 'p1', toast: true })
+  expect(viewFor(s, 'p1').initiative).toBeDefined() // les joueurs voient la demande et les valeurs
+  s = run(s, 'p1', { type: 'rollInitiative' })
+  const v = s.initiative!.entries[pj]!
+  expect(s.log.at(-1)).toMatchObject({ kind: 'roll', dice: { sides: 20, values: [v], mod: 0 } })
+  expect(run(s, 'p1', { type: 'rollInitiative' }).log.at(-1)).toMatchObject({ text: 'Initiative déjà lancée', to: 'p1' })
+  expect(reduce(s, { type: 'setInitiative', tokenId: pj, value: 99 }, 'p1')).toBe(s) // MJ seulement
+  s = run(s, 'host', { type: 'setInitiative', tokenId: gob, value: 30 })
+  s = run(s, 'host', { type: 'beginCombat' })
+  expect([s.initiative, s.combat!.order.map(o => o.tokenId), s.combat!.order[0].init]).toEqual([undefined, [gob, pj], 30])
+  // valeurs manquantes tirées, ordre explicite du MJ, annulation
+  s = run(s, 'host', { type: 'endCombat' }, { type: 'prepareCombat' }, { type: 'rollInitiativeFor', tokenId: gob })
+  expect(typeof s.initiative!.entries[gob]).toBe('number')
+  const ordered = run(s, 'host', { type: 'beginCombat', order: [pj, gob] })
+  expect(ordered.combat!.order.map(o => o.tokenId)).toEqual([pj, gob])
+  expect(typeof ordered.combat!.order[0].init).toBe('number')
+  expect(run(s, 'host', { type: 'cancelInitiative' }).initiative).toBeUndefined()
 })

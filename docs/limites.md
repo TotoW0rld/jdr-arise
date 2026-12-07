@@ -6,6 +6,7 @@ Recenser ici chaque `// shortcut:` du code (chercher `grep -rn "shortcut:" src`)
 
 | Où | Limite | Quand l'améliorer |
 |---|---|---|
+| `src/ui/dice.ts` `totalText` | Avantage / désavantage : le moteur n'envoie que `dice.kept`, le mot affiché sous les dés se déduit des valeurs ; à égalité (ex. 9 / 9) aucun mot | Si le moteur ajoute le type (`adv`) à `LogEntry.dice` |
 | `src/ui/Dice3D.tsx` `RollView` | Un nombre de faces sans modèle (hors d4–d20 et d100) n'affiche aucun dé, seul le journal donne le résultat | Si ces dés servent en jeu (ajouter une pastille) |
 | `src/game/vision.ts` `isVisible` | Pas de murs ni de ligne de vue, seule la distance compte | Si les cartes ont des couloirs/murs importants |
 | `src/game/types.ts` `PROPS` | Couvert visuel seulement, n'affecte ni la vision ni le combat | Si les règles de couvert sont jouées |
@@ -48,12 +49,17 @@ Recenser ici chaque `// shortcut:` du code (chercher `grep -rn "shortcut:" src`)
 | `src/ui/Map3D.tsx` (horizon) | Joueur de jour sur une carte à zones ou à brouillard : l'horizon (et l'eau du bord) se voit au-delà des zones cachées et montre le bord de la carte | Si ça gâche la découverte : masquer l'horizon côté joueur comme de nuit |
 | `src/ui/Map2D.tsx` (masque) | Pas de fondu au déblocage d'une zone en 2D (cartes image et en tuiles ; la 3D en a un) : la zone apparaît d'un coup | Si le saut gêne en jeu |
 | `src/ui/tiles2d.ts` `mapBlocks` | Côté joueur, seuls les objets ancrés en zone verrouillée sont retirés du fond 2D : un objet sous le brouillard du MJ déborde encore (marge de sprite `SPRITE_PAD` 1,25 case, jusqu'à ~4 cases pour les houppiers d'arbres via `TileDef.pad` ≤ 4,3, plus l'ombre) sur les cases révélées voisines | Si le MJ cache des bâtiments au brouillard : filtrer aussi `revealed` |
+| `src/game/ranges.ts` `SKILL_RANGE` | Portées des compétences déduites des descriptions (aucune valeur chiffrée dans les fiches ni au Drive), défaut 6 | Quand le MJ fixe les portées : remplir la table |
+| `src/game/items.ts` `ITEM_PRESETS` | Portées des armes non chiffrées au Drive (1 contact, 6 « longue portée ») | Si le Drive ou le MJ donne des portées |
 | `scripts/sprites-page.js` `closeGaps` | Murs vus de dessus : les trous de ≤ 0,35 case entre pixels opaques sont bouchés (un vrai interstice étroit le serait aussi) | Si un sprite de mur ou de porte en est abîmé : capot géométrique sur le modèle |
 
 ## Autres limites
 
 - Effets de zone, dégâts sur la durée, boucliers, contres, pourcentages : journalisés, pas appliqués (le MJ ajuste les PV).
-- XP de fin de combat partagée à parts égales (division entière).
+- XP de fin de combat partagée à parts égales (division entière) ; un joueur resté à 0 PV tout le combat en reçoit aussi (il est dans l'ordre d'initiative).
+- Combat : un joueur qui choisit sa fiche ou un monstre posé après le début du combat n'est pas dans l'ordre d'initiative (le joueur ne peut ni agir ni se déplacer jusqu'à `endCombat`).
+- Portée : distance à vol d'oiseau en 4 directions, sans ligne de vue ni obstacle. Une AoE ne touche que la cible choisie.
+- Cooldown des jets (`roll`) mesuré à l'horloge de l'hôte, pas à celle du joueur : le décompte affiché côté joueur peut différer de quelques centaines de ms.
 - Pas de serveur TURN : certains réseaux (entreprise, 4G) peuvent bloquer le pair‑à‑pair. Le relais de signalisation PeerJS public doit être joignable.
 - L'onglet de l'hôte doit rester ouvert pendant la partie.
 - Carte 3D plate (pas de relief).

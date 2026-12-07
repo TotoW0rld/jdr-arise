@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DICE_SKINS } from '../game/types'
-import { BOUNCES, ROLL, SKINS, SKIN_SWATCH, contrast, dieModel, dropY, emitShare, facingLabel, restQuaternion, rollOutcome, splitRoll } from './dice'
+import { BOUNCES, ROLL, SKINS, SKIN_SWATCH, contrast, dieModel, dropY, emitShare, facingLabel, restQuaternion, rollOutcome, splitRoll, totalText } from './dice'
 
 describe('dés 3D', () => {
   it('d100 = dizaines + unités, 100 = « 00 » + « 0 »', () => {
@@ -34,6 +34,17 @@ describe('dés 3D', () => {
     expect(rollOutcome(6, [6, 6])).toBeNull() // plusieurs dés : jamais
     expect(rollOutcome(6, [1, 1])).toBeNull()
     expect(rollOutcome(7, [7])).toBeNull() // dé sans modèle : rien d'affiché
+  })
+
+  it('avantage / désavantage : critique et échec se lisent sur le dé gardé, total comme le journal', () => {
+    expect(rollOutcome(20, [20, 3], 0)).toBe('critique')
+    expect(rollOutcome(20, [20, 3], 1)).toBeNull() // désavantage : le 20 est écarté
+    expect(rollOutcome(20, [1, 14], 0)).toBe('echec')
+    expect(rollOutcome(20, [1, 14], 1)).toBeNull()
+    expect(totalText([17, 5], 0, 0)).toBe('avantage : 17 / 5 → 17')
+    expect(totalText([17, 5], -1, 1)).toBe('désavantage : 17 / 5 → 5 (-1 = 4)')
+    expect(totalText([9, 9], 2, 0)).toBe('9 / 9 → 9 (+2 = 11)')
+    expect(totalText([3, 4], 2)).toBe('= 9')
   })
 
   it('les rebonds tombent au sol, avant l\'arrêt', () => {

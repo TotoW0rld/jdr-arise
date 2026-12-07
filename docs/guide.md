@@ -10,7 +10,7 @@ Les marques 🎲 **Joueur** et 👑 **MJ** indiquent ce qui n'est visible que po
 
 ## 1. Accueil
 
-C'est le premier écran, avec le titre **SYSTÈME** et le sous-titre « Jeu de rôle en ligne · interface de session ». Le bouton **Guide du jeu**, juste dessous, ouvre ce guide dans un nouvel onglet.
+C'est le premier écran : sur un fond animé (grille qui défile, particules, lueur bleue), la ligne « [ CONNEXION AU SYSTÈME ÉTABLIE ] », le titre **SYSTÈME** et le sous-titre « Jeu de rôle en ligne · interface de session ». Les fenêtres apparaissent l'une après l'autre. Si ton système demande de réduire les animations, tout reste immobile. Le bouton **Guide du jeu**, juste dessous, ouvre ce guide dans un nouvel onglet.
 
 ### Identité
 - **Pseudo** : ton nom dans la partie. Il est obligatoire : sans lui, les boutons restent grisés.
@@ -135,10 +135,10 @@ Utilise les boutons **Fiche**, **Inventaire** ou **Compétences** du HUD. La fen
 ### Onglet Inventaire & équipement
 - **Équipement** : 8 emplacements, **Casque**, **Plastron**, **Jambière**, **Botte**, **Bague**, **Collier**, **Main D.**, **Main G.**
   - Un emplacement vide affiche « — vide — ».
-  - Un emplacement rempli affiche le nom de l'objet, sa description et un bouton **Retirer**, qui renvoie l'objet dans l'inventaire.
+  - Un emplacement rempli affiche le nom de l'objet, ses dés et sa portée si c'est une arme (« ⚔ 1d8, portée 6 cases »), sa description et un bouton **Retirer**, qui renvoie l'objet dans l'inventaire.
 - **Inventaire dimensionnel** : tes crédits sont affichés à droite.
   - Vide, il affiche « Inventaire vide. Le MJ attribue les objets et le butin. »
-  - Chaque objet montre son nom, « ×N » s'il y en a plusieurs, son emplacement, « +… PV », « +… MP » et sa description.
+  - Chaque objet montre son nom, « ×N » s'il y en a plusieurs, son emplacement, les dés et la portée d'une arme, « +… PV », « +… MP » et sa description.
   - Il a trois boutons :
     - **Utiliser** : pour les objets qui rendent des PV ou des MP ;
     - **Équiper** : pour les objets qui ont un emplacement ;
@@ -173,19 +173,28 @@ Si tu gagnes plusieurs niveaux d'un coup, tout est regroupé dans une seule popu
 - **N point(s) d'évolution à répartir** : ce bouton doré apparaît s'il te reste des points, et ouvre la fiche sur Profil.
 
 ### Fenêtre Actions, au centre
-- **Le titre indique ta cible** : « Cible : ‹nom› », ou « Aucune cible — cliquez un token sur la carte ». Pour choisir une cible, clique sur un pion de la carte ou sur un nom dans la file d'initiative.
-- **À vous de jouer** clignote à droite quand c'est ton tour en combat.
-- **⚔️ Attaque** : lance ton attaque de base, dont les dés sont indiqués dessous, sur la cible. Infobulle : « Attaque de base : 1d6 ».
+- **Le titre indique ta cible** : « Cible : ‹nom› », ou « Aucune cible — clique sur un pion de la carte ». Pour choisir une cible, clique sur un pion de la carte ou sur un nom dans la file d'initiative.
+- **À toi de jouer** clignote à droite quand c'est ton tour en combat.
+- **⚔️ Attaque** : lance ton attaque de base sur la cible. Les dés indiqués dessous sont ceux de l'arme en main (par exemple 1d8 pour un arc), sinon ceux de ta fiche. Elle ne coûte pas de mana.
 - **Une case par compétence** : icône, nom, et coût en MP en haut à droite (en rouge si tu n'as pas assez de mana).
   - Si la compétence est en recharge, la case est assombrie avec le nombre de tours restants.
-  - **Au survol, une infobulle détaille la compétence** : nom, groupe, niveau, coût, recharge, **Dégâts**, **Soin**, **Effet** et description. Si l'effet n'est pas automatique, elle précise « Effet à arbitrer par le MJ (pas d'application automatique). »
   - **Un soin sans cible te soigne toi-même.**
-  - **Refus possibles**, affichés en notification : « Mana insuffisant », ou « ‹compétence› : encore N tour(s) ».
+- **Infobulle** : dès que tu survoles une case (ou que tu l'atteins avec `Tab`), une fenêtre s'ouvre juste au-dessus. Elle reste toujours dans l'écran. `Échap` la ferme.
+  - Compétence : nom, groupe, niveau, **Coût** en MP, **Recharge** en tours (et « encore N » si elle recharge), **Dégâts** ou **Soin** (dés), **Portée**, **Effet** et description. Si l'effet n'est pas automatique, elle précise « Effet à arbitrer par le MJ (pas d'application automatique). »
+  - Attaque : **Dégâts** (dés de l'arme, avec son nom), **Portée**.
+  - **Portée** : « Contact » (case voisine), « N cases », ou « Soi » (compétence sans dégâts ni soin, sur toi).
+- **Aperçu de portée** : pendant le survol, les cases à portée sont teintées sur la carte autour de ton pion (pas pour « Soi »).
+- 🎲 **En combat** : une seule action par tour (attaque **ou** compétence), et seulement à ton tour. Sinon les cases sont grisées et l'infobulle commence par la raison en rouge : « Ce n'est pas ton tour » ou « Plus d'action ce tour ». Se déplacer et utiliser un objet ne comptent pas. 👑 Le MJ n'a pas cette limite.
+- **Refus possibles**, affichés en notification :
+  - « Choisis une cible » : une attaque ou une compétence de dégâts sans cible ;
+  - « Hors de portée (N cases) » : la cible est trop loin (N = ta portée) ;
+  - « Ce n'est pas ton tour », « Plus d'action ce tour » ;
+  - « Mana insuffisant », ou « ‹compétence› : encore N tour(s) ».
 
 ### Fenêtre de droite
 - **Déplacement** : le choix du mode, détaillé plus bas.
 - **⏳ Fin du tour** :
-  - **En combat** : actif seulement à ton tour, il passe au suivant. Sinon le message « Ce n'est pas votre tour » s'affiche.
+  - **En combat** : actif seulement à ton tour, il passe au suivant. Sinon le message « Ce n'est pas ton tour » s'affiche.
   - **Hors combat** : il fait passer un tour à ton personnage. Les MP se régénèrent et les recharges baissent d'un tour, avec dans le journal « ‹nom› termine son tour (+N MP) ».
 - **Fiche**, **Inventaire**, **Compétences** : ouvrent la fiche sur le bon onglet.
 - **🔥 Torche** : allume ou éteint une torche portée par ton pion, qui éclaire 5 cases autour de toi. Le bouton est surligné quand elle est allumée.
@@ -295,7 +304,12 @@ Le MJ active cette option sur une carte.
 ## 6. Les dés
 
 Ils se trouvent dans la fenêtre **Dés**, à droite.
+- **Normal** / **Avantage** / **Désavantage** : en haut de la fenêtre. Avec **Avantage**, le jeu lance 2 d20 et garde le meilleur ; avec **Désavantage**, il garde le pire. Les deux dés s'affichent dans le journal, par exemple « avantage : 5 / 17 → 17 ».
+  - Ça ne s'applique qu'aux jets d'un seul d20 : le bouton **d20** (avec **Nombre** à 1, il est alors surligné avec ▲ ou ▼) et les jets d'attribut.
+  - Si **Nombre** est plus grand que 1, une ligne dorée prévient : « Nombre > 1 : s'applique seulement aux jets d'attribut. »
+  - Le choix reste actif jusqu'à ce que tu reviennes sur **Normal**.
 - **d4**, **d6**, **d8**, **d10**, **d12**, **d20**, **d100** : un clic lance le dé.
+- **Recharge** : après un lancer, tous les boutons de dés (attributs compris) sont grisés 3 secondes, avec une fine jauge qui se vide sous les dés. Si tu relances trop vite quand même, le message « Attends avant de relancer » s'affiche.
 - **Nombre** : combien de dés lancer, de 1 à 20.
 - **Modificateur** : ajouté au total. Il peut être négatif.
 - 👑 **Lancer caché** : le jet n'est visible que par le MJ.
@@ -344,6 +358,9 @@ Exemples de lignes :
 - « Nouvelle carte : … »
 - « Repos long — PV/MP restaurés, cooldowns réinitialisés »
 
+### Lancer ton initiative (🎲 Joueur)
+Quand le MJ prépare un combat, un encart **Initiative** apparaît sous la barre du haut : « Lance ton initiative » et le bouton **🎲 Lancer** (d20 + Agilité ÷ 10). Ensuite l'encart affiche ta valeur et « En attente du MJ », jusqu'au début du combat. Tu ne peux lancer qu'une fois ; si le MJ efface ta valeur, le bouton revient.
+
 ### File d'initiative
 Elle n'apparaît qu'en combat, sous la barre du haut.
 - **Round N**, puis chaque combattant dans l'ordre avec son score d'initiative.
@@ -361,7 +378,7 @@ Elles s'affichent en haut au centre pendant 5 secondes, 4 au plus à la fois.
   - « Voie de spécialisation disponible — ouvrez votre fiche » ;
   - « Le MJ t'autorise à choisir ta spécialisation » ;
   - « X subit N dégâts — à terre ! ».
-  - Les refus apparaissent aussi en notification, comme « Mana insuffisant » ou « Pas assez de PM ».
+  - Les refus apparaissent aussi en notification, comme « Mana insuffisant » ou « Pas assez de PM ». Seul le joueur concerné les voit ; le MJ les retrouve dans le Journal.
 - **Message du Maître du Jeu** : messages et missions envoyés par le MJ.
 
 ---
@@ -370,8 +387,19 @@ Elles s'affichent en haut au centre pendant 5 secondes, 4 au plus à la fois.
 
 Il se trouve à gauche, sous le titre **Maître du Jeu**, et a 5 onglets : **Combat**, **Carte**, **Trésors**, **Scénario** et **Session**.
 
+**Outils de carte** (torche, monstre, pinceaux, tuiles…) : le bouton de l'outil en cours est surligné, et un bandeau « Outil : ‹nom› · Échap pour quitter » s'affiche sous les onglets. Pour revenir au déplacement normal des pions : clique à nouveau sur le bouton de l'outil, appuie sur `Échap`, clique sur ✕ dans le bandeau, ou change d'onglet.
+
 ### Onglet Combat
-- **⚔ Lancer le combat (initiative)** : tire l'initiative de tous les pions de la carte (d20 + Agilité pour les joueurs, d20 + Init pour les monstres) et ouvre la file.
+- **⚔ Lancer le combat (initiative)** : ouvre la fenêtre **Initiative** et demande à chaque joueur de lancer la sienne (ils reçoivent « Lance ton initiative »). Une ligne par pion de la carte (joueurs avec fiche, monstres vivants), dans l'ordre :
+  - le nom, « Monstre » ou « Joueur · ‹pseudo› », et « en attente » tant qu'il n'y a pas de valeur ;
+  - un champ pour **saisir ou corriger** la valeur (validé avec `Entrée` ou en cliquant ailleurs ; vide = effacer) ;
+  - **🎲** : lance pour ce pion (d20 + Agilité ÷ 10 pour un joueur, d20 + Init pour un monstre) ;
+  - **✕** : efface la valeur, le joueur peut relancer ;
+  - **↑** / **↓** : change l'ordre à la main. Sans ça, l'ordre suit les valeurs, du plus haut au plus bas ;
+  - **Commencer le combat** : démarre dans l'ordre affiché. Les valeurs manquantes sont tirées automatiquement ;
+  - **Tout tirer automatiquement** : tire tout de suite pour tout le monde et démarre ;
+  - **Annuler** : abandonne la préparation, sans combat.
+  - **✕** en haut de la fenêtre la ferme sans annuler : le bouton **⚔ Initiative en cours (ouvrir)** la rouvre. Elle se rouvre aussi d'elle-même si tu recharges la page.
 - En combat, ce bouton est remplacé par :
   - **Tour suivant ›** : passe au combattant suivant ;
   - **XP à répartir** et **Fin du combat**. Le champ montre en grisé la cagnotte, que tu peux remplacer par un autre montant. Le combat se termine, l'XP est partagée et les monstres à 0 PV sont retirés de la carte ;
@@ -450,13 +478,15 @@ Il se trouve à gauche, sous le titre **Maître du Jeu**, et a 5 onglets : **Com
 Sans joueur ayant une fiche, il affiche « Aucun joueur n'a encore de fiche. ».
 - **Destinataire** : le joueur qui reçoit, sous la forme « Personnage (pseudo) ».
 - **Équiper directement (objets avec emplacement)** : l'objet donné est équipé tout de suite.
-- **Objets prêts (modèle 3D)** : **Épée courte**, **Dague**, **Bâton de mage**, **Arc court**, **Bouclier en bois**. Un clic donne l'objet, qui se voit ensuite sur le personnage 3D.
+- **Objets prêts (modèle 3D)** : **Épée courte**, **Dague**, **Bâton de mage**, **Arc court**, **Bouclier en bois**. Un clic donne l'objet, qui se voit ensuite sur le personnage 3D. L'infobulle donne ses dés et sa portée.
 - **Objet / butin**, un objet sur mesure :
   - **Nom** (obligatoire) et **Description** ;
   - **Modèle 3D** : **Aucun**, **Épée**, **Dague**, **Bâton de mage**, **Arc** ou **Bouclier**. Choisir un modèle préremplit le nom s'il est vide et impose l'emplacement, avec l'indication « Emplacement imposé par le modèle 3D (Main D.) » ;
   - **Emplacement** : « — aucun (objet) — » ou l'un des 8 emplacements ;
   - **Quantité** ;
   - **Rend PV**, par exemple 2d4, et **Rend MP**, par exemple 10 : remplis l'un des deux pour un objet utilisable ;
+  - **Dés de l'arme**, par exemple 1d8 : le champ propose la table des armes (Épée longue 1d8, Dague 1d4, Arc 1d8…). Équipée en main, l'arme remplace les dés de l'attaque de base ;
+  - **Portée (cases)** : de 1 (contact) à 30. Vide = contact ;
   - **Donner à ‹personnage›**, ou la touche `Entrée`.
 - **XP hors combat** et **Attribuer** : donne de l'XP au destinataire.
 
@@ -489,6 +519,8 @@ Sans joueur ayant une fiche, il affiche « Aucun joueur n'a encore de fiche. ».
 | `R` | Tourner d'un quart de tour l'objet en main (palette des tuiles) | 👑 MJ |
 | `Maj` (pendant un glisser) | Pinceau 3 × 3 (brouillard, décor, sols) | 👑 MJ |
 | `Échap` | Fermer la popup « Niveau supérieur ! » | Tous |
+| `Échap` | Fermer l'infobulle d'une action du HUD | Tous |
+| `Échap` | Quitter l'outil de carte en cours (torche, monstre, pinceau…) | 👑 MJ |
 | `Entrée` | Valider un formulaire : Rejoindre, Donner, Envoyer, Ajouter | Tous |
 
 Les touches `1`, `2`, `3` et `R` sont ignorées quand tu écris dans un champ ou que tu tiens `Ctrl`, `Alt` ou `Cmd`.
@@ -513,6 +545,10 @@ Les touches `1`, `2`, `3` et `R` sont ignorées quand tu écris dans un champ ou
   - Hors combat, il n'y a pas de limite.
   - Un monstre a 3 PM.
 - **Initiative** : d20 + Agilité ÷ 10 pour un joueur, d20 + Init pour un monstre.
+- **Actions en combat** : 1 action par tour (attaque de base **ou** compétence), à ton tour seulement. Se déplacer et utiliser un objet ne comptent pas.
+- **Portée** en cases, comptée comme les déplacements (pas de diagonale) : attaque de base = portée de l'arme, sinon contact ; compétence de dégâts ou de soin = 1 (corps à corps), 2 (allonge), 4 (charge), 6 (distance) ou 10 (longue portée), selon la compétence ; les autres compétences se lancent sur toi. Ces portées sont provisoires, le MJ peut arbitrer.
+- **Avantage / désavantage** : 2 d20, le meilleur ou le pire est gardé.
+- **Dés** : un jet toutes les 3 secondes au plus par personne.
 - **Compétences** : elles coûtent des MP et ont une recharge en tours.
   - Seuls les effets qui commencent par des dés (« 3d6 ») s'appliquent tout seuls. Les autres (bouclier, pourcentages…) sont écrits au journal, et c'est le MJ qui tranche.
   - Le Magicien équipe jusqu'à 6 sorts.

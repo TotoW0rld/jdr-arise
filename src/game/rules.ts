@@ -17,6 +17,10 @@ export const PM_BASE = 3
 export const PM_PER_AGI = 10
 export const STEP_COST: Record<MoveMode, number> = { marche: 1, course: 1, silence: 1 }
 export const maxPm = (c: Character) => PM_BASE + Math.floor(c.attrs.agi / PM_PER_AGI)
+/** Délai minimal entre deux `roll` d'une même personne (vérifié par l'hôte). */
+export const ROLL_COOLDOWN_MS = 3000
+/** Dés qui comptent dans un jet : le dé gardé (avantage / désavantage), sinon tous. Critique / échec se lisent dessus. */
+export const keptDice = (d: { values: number[]; kept?: number }) => d.kept === undefined ? d.values : [d.values[d.kept]]
 export const mpRegen = (c: Character) => Math.round(maxMp(c) * 0.1)
 // « Chaque 10 de stat = +1 sur le dé » : Force pour les classes physiques, Intelligence pour les magiques
 export const power = (c: Character) => Math.floor(c.attrs[c.classId === 'healer' || c.classId === 'magicien' ? 'int' : 'for'] / 10)
@@ -115,6 +119,8 @@ function sanitizeItem(v: unknown): Item | null {
     // un objet à modèle 3D ne va que dans le slot de son modèle
     slot: model ? model.slot : typeof o.slot === 'string' && o.slot in SLOTS ? (o.slot as Slot) : undefined,
     hp: dice(o.hp), mp: dice(o.mp),
+    ...(dice(o.dice) && { dice: dice(o.dice) }),
+    ...(o.range !== undefined && o.range !== null && { range: int(o.range, 1, 30, 1) }),
     ...(model && { model: o.model as ItemModelId }),
   }
 }
@@ -164,6 +170,7 @@ export function importCharacter(json: unknown): Character {
     inventory: (Array.isArray(o.inventory) ? o.inventory : []).slice(0, 200).map(sanitizeItem).filter((i: Item | null): i is Item => !!i),
     gold: int(o.gold, 0, 1e9, 0),
     atk: typeof o.atk === 'string' && rollDice(o.atk) ? str(o.atk, 20) : base.atk,
+    ...(o.actionsPerTurn !== undefined && { actionsPerTurn: int(o.actionsPerTurn, 1, 5, 1) }),
   }
   for (const slot of Object.keys(SLOTS) as Slot[]) {
     const item = sanitizeItem(o.equipment?.[slot])

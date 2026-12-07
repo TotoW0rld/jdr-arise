@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Role } from '../game/types'
 import { hostGame, joinGame, useSession } from '../net/session'
 import { deleteSave, listSaves, parseSave, savedHost, type Save } from '../net/storage'
@@ -11,6 +11,51 @@ const RolePick = ({ role, set }: { role: Role; set: (r: Role) => void }) => (
     ))}
   </div>
 )
+
+/** Particules qui montent (canvas 2D). Statique si mouvement réduit, arrêtée onglet caché, densité ≤ 150, DPR ≤ 2. */
+function Particles() {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const cv = ref.current, ctx = cv?.getContext('2d')
+    if (!cv || !ctx) return
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const color = getComputedStyle(cv).getPropertyValue('--accent').trim() || '#7cc7ff'
+    type P = { x: number; y: number; v: number; s: number; a: number }
+    const ps: P[] = []
+    let w = 0, h = 0, raf = 0, last = 0
+    const spawn = (y: number): P => ({ x: Math.random() * w, y, v: 10 + Math.random() * 30, s: .8 + Math.random() * 1.6, a: .2 + Math.random() * .6 })
+    const draw = (t: number) => {
+      const dt = last ? Math.min((t - last) / 1000, .1) : 0
+      last = t
+      ctx.clearRect(0, 0, w, h)
+      ctx.fillStyle = color
+      for (const p of ps) {
+        p.y -= p.v * dt
+        if (p.y < -6) Object.assign(p, spawn(h + 6))
+        ctx.globalAlpha = p.a * Math.max(0, Math.min(1, (p.y / h) * 1.6)) // s'éteignent en montant
+        ctx.fillRect(p.x, p.y, p.s, p.s * 2.5)
+      }
+      if (!still && !document.hidden) raf = requestAnimationFrame(draw)
+    }
+    const resize = () => {
+      const dpr = Math.min(devicePixelRatio || 1, 2)
+      w = cv.clientWidth; h = cv.clientHeight
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr)
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      const n = Math.min(150, Math.round((w * h) / 9000))
+      while (ps.length < n) ps.push(spawn(Math.random() * h))
+      ps.length = n
+      if (still) draw(0)
+    }
+    const onVis = () => { cancelAnimationFrame(raf); last = 0; if (!still && !document.hidden) raf = requestAnimationFrame(draw) }
+    resize()
+    onVis()
+    addEventListener('resize', resize)
+    document.addEventListener('visibilitychange', onVis)
+    return () => { cancelAnimationFrame(raf); removeEventListener('resize', resize); document.removeEventListener('visibilitychange', onVis) }
+  }, [])
+  return <canvas ref={ref} className="inset-0 w-full h-full" />
+}
 
 export function Lobby() {
   const { status, error } = useSession()
@@ -29,13 +74,24 @@ export function Lobby() {
   const host = (save?: Save) => { remember(); hostGame(name, hostRole, save) }
 
   return (
-    <main className="min-h-full grid place-items-center p-6">
-      <div className="w-full max-w-3xl">
-        <h1 className="text-center text-4xl font-bold tracking-[.35em] text-accent">SYSTÈME</h1>
-        <p className="text-center label mt-1">Jeu de rôle en ligne · interface de session</p>
-        <p className="text-center mt-2 mb-6"><a className="btn" href={`${import.meta.env.BASE_URL}guide.html`} target="_blank" rel="noopener">Guide du jeu</a></p>
+    <main className="relative min-h-full grid place-items-center p-4 sm:p-6">
+      <div className="sys-bg" aria-hidden="true">
+        <div className="sys-glow" />
+        <div className="sys-floor" />
+        <Particles />
+        <div className="sys-scanlines" />
+      </div>
+      <div className="relative w-full max-w-3xl">
+        <p className="sys-in [--d:.1s] text-center font-mono text-xs tracking-[.3em] text-accent sys-caret">[ CONNEXION AU SYSTÈME ÉTABLIE ]</p>
+        <h1 className="sys-glitch text-center text-5xl sm:text-6xl font-bold tracking-[.3em] pl-[.3em] text-accent mt-2">
+          <span className="sr-only">SYSTÈME</span>
+          {[...'SYSTÈME'].map((ch, i) => <span key={i} aria-hidden="true" className="sys-letter" style={{ '--d': `${.25 + i * .08}s` } as React.CSSProperties}>{ch}</span>)}
+        </h1>
+        <p className="sys-in [--d:.9s] text-center label mt-2">Jeu de rôle en ligne · interface de session</p>
+        <p className="sys-in [--d:1s] text-center mt-3 mb-6"><a className="btn" href={`${import.meta.env.BASE_URL}guide.html`} target="_blank" rel="noopener">Guide du jeu</a></p>
 
-        <Win title="Identité" className="mb-4">
+        <Win title="Identité" className="sys-in [--d:1.1s] mb-4">
+          <i className="sys-scan" />
           <label className="block p-3">
             <span className="label">Pseudo (il sert aussi à retrouver votre fiche en cas de reconnexion)</span>
             <input className="input mt-1" value={name} maxLength={24} onChange={e => setName(e.target.value)} placeholder="Nom de l'élu…" autoFocus />
@@ -43,7 +99,8 @@ export function Lobby() {
         </Win>
 
         <div className="grid md:grid-cols-2 gap-4">
-          <Win title="Créer une partie">
+          <Win title="Créer une partie" className="sys-in [--d:1.25s]">
+            <i className="sys-scan" />
             <div className="p-3 space-y-3">
               <p className="text-sm text-dim">Votre navigateur héberge la session et la sauvegarde. Les autres vous rejoignent avec le code généré.</p>
               <RolePick role={hostRole} set={setHostRole} />
@@ -76,7 +133,8 @@ export function Lobby() {
             </div>
           </Win>
 
-          <Win title="Rejoindre une partie">
+          <Win title="Rejoindre une partie" className="sys-in [--d:1.4s]">
+            <i className="sys-scan" />
             <form className="p-3 space-y-3" onSubmit={e => { e.preventDefault(); remember(); joinGame(code, name, joinRole) }}>
               <label className="block">
                 <span className="label">Code de partie</span>

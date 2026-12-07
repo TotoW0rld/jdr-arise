@@ -1,35 +1,47 @@
+import { useId } from 'react'
+import { skillRange, weaponOf } from '../game/ranges'
 import { activeTokenId, tokenName } from '../game/reducer'
 import { actionBar, defense, maxHp, maxMp, maxPm, mpRegen, PM_BASE, power, rank, skillEffect, xpNeeded } from '../game/rules'
 import { CLASSES, MOVE_MODES, type GameState, type MoveMode, type Player, type Skill } from '../game/types'
 import { dispatch } from '../net/session'
-import { Bar, Btn, Win } from './kit'
+import { Bar, Btn, Tip, Win } from './kit'
 
-function SkillButton({ skill, mp, cd, onUse }: { skill: Skill; mp: number; cd: number; onUse: () => void }) {
+/** Portée lisible : 0 = soi, 1 = contact, sinon en cases. */
+const rangeLabel = (r: number) => r === 0 ? 'Soi' : r === 1 ? 'Contact' : `${r} cases`
+const BTN = 'relative w-[68px] h-[68px] border flex flex-col items-center justify-between py-1 cursor-pointer transition-colors'
+const BTN_ON = 'border-accent/40 hover:border-accent hover:bg-accent/10'
+
+/** `blocked` : raison du refus en combat (pas ton tour, action utilisée), affichée en tête de l'infobulle. */
+function SkillButton({ skill, mp, cd, range, blocked, onUse, onPreview }: { skill: Skill; mp: number; cd: number; range: number; blocked: string | null; onUse: () => void; onPreview: (open: boolean) => void }) {
+  const id = useId()
   const noMana = mp < skill.cost
   const auto = skillEffect(skill)
+  const off = cd > 0 || noMana || !!blocked
   return (
-    <div className="group relative shrink-0">
+    <Tip id={id} className="shrink-0" onOpen={onPreview} tip={<>
+      {blocked && <div className="text-hp font-semibold mb-1">{blocked}</div>}
+      <div className="font-bold text-accent">{skill.icon} {skill.name}</div>
+      <div className="label mb-1">{skill.groupLabel} · niv. {skill.level}</div>
+      <div><span className="text-dim">Coût </span><span className={`font-mono ${noMana ? 'text-hp' : 'text-mp'}`}>{skill.cost} MP</span>
+        <span className="text-dim"> · Recharge </span><span className="font-mono">{skill.cd} T</span>{cd > 0 && <span className="text-gold"> (encore {cd})</span>}</div>
+      {skill.dmg && <div><span className="text-dim">Dégâts </span><span className="font-mono text-hp">{skill.dmg}</span></div>}
+      {skill.heal && <div><span className="text-dim">Soin </span><span className="font-mono text-emerald-400">{skill.heal}</span></div>}
+      <div><span className="text-dim">Portée </span>{rangeLabel(range)}</div>
+      {skill.effect && <div><span className="text-dim">Effet </span>{skill.effect}</div>}
+      <p className="text-dim mt-1 leading-snug">{skill.desc}</p>
+      {!auto && <p className="text-xs text-gold mt-1">Effet à arbitrer par le MJ (pas d'application automatique).</p>}
+    </>}>
       <button
-        type="button" onClick={onUse} aria-disabled={cd > 0 || noMana}
+        type="button" onClick={onUse} aria-disabled={off} aria-describedby={id}
         aria-label={`${skill.name}, ${skill.cost} mana${cd > 0 ? `, recharge ${cd} tours` : ''}`}
-        className={`relative w-[68px] h-[68px] border flex flex-col items-center justify-between py-1 cursor-pointer transition-colors
-          ${cd > 0 || noMana ? 'border-line opacity-60' : 'border-accent/40 hover:border-accent hover:bg-accent/10'}`}
+        className={`${BTN} ${off ? 'border-line opacity-60' : BTN_ON}`}
       >
         <span className="text-xl leading-none">{skill.icon}</span>
         <span className="text-[10px] leading-tight px-0.5 text-center line-clamp-2">{skill.name}</span>
         <span className={`absolute top-0 right-0 px-1 font-mono text-[10px] ${noMana ? 'text-hp' : 'text-mp'} bg-black/70`}>{skill.cost}</span>
         {cd > 0 && <span className="absolute inset-0 grid place-items-center bg-black/75 font-mono text-xl text-gold">{cd}<span className="sr-only"> tours</span></span>}
       </button>
-      <div role="tooltip" className="sys hidden group-hover:block group-focus-within:block absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-64 p-2 z-30 text-sm pointer-events-none">
-        <div className="font-bold text-accent">{skill.icon} {skill.name}</div>
-        <div className="label mb-1">{skill.groupLabel} · niv. {skill.level} · {skill.cost} MP · recharge {skill.cd}T</div>
-        {skill.dmg && <div><span className="text-dim">Dégâts </span><span className="font-mono text-hp">{skill.dmg}</span></div>}
-        {skill.heal && <div><span className="text-dim">Soin </span><span className="font-mono text-emerald-400">{skill.heal}</span></div>}
-        {skill.effect && <div><span className="text-dim">Effet </span>{skill.effect}</div>}
-        <p className="text-dim mt-1 leading-snug">{skill.desc}</p>
-        {!auto && <p className="text-xs text-gold mt-1">Effet à arbitrer par le MJ (pas d'application automatique).</p>}
-      </div>
-    </div>
+    </Tip>
   )
 }
 
@@ -68,7 +80,8 @@ export function MoveBar({ me, state, mode, setMode }: { me: Player; state: GameS
   )
 }
 
-export function Hud({ me, state, selected, openSheet, moveMode, setMoveMode }: { me: Player; state: GameState; selected: string | null; openSheet: (tab: 'profil' | 'competences' | 'inventaire') => void; moveMode: MoveMode; setMoveMode: (m: MoveMode) => void }) {
+/** `preview` : aperçu de portée sur la carte au survol / focus d'une action (null = aucun ; portée 0 = soi, rien à montrer). */
+export function Hud({ me, state, selected, openSheet, moveMode, setMoveMode, preview }: { me: Player; state: GameState; selected: string | null; openSheet: (tab: 'profil' | 'competences' | 'inventaire') => void; moveMode: MoveMode; setMoveMode: (m: MoveMode) => void; preview: (p: { tokenId: string; range: number } | null) => void }) {
   const c = me.character!
   const def = CLASSES[c.classId]
   const r = rank(c.level)
@@ -76,6 +89,17 @@ export function Hud({ me, state, selected, openSheet, moveMode, setMoveMode }: {
   const target = state.tokens.find(t => t.id === selected && t.mapId === state.activeMapId)
   const myTurn = !!state.combat && activeTokenId(state) === myToken?.id
   const need = xpNeeded(c.level)
+  // combat : 1 attaque ou compétence par tour, à son tour (le MJ n'est pas limité) ; l'hôte refuse aussi
+  const blocked = !state.combat || me.role === 'mj' ? null
+    : !myTurn ? "Ce n'est pas ton tour"
+    : (state.combat.acts?.[myToken!.id] ?? 0) >= (c.actionsPerTurn ?? 1) ? "Plus d'action ce tour" : null
+  const previewOf = (skillId: string | null) => (open: boolean) => {
+    const range = skillRange(c, skillId)
+    preview(open && myToken && range > 0 ? { tokenId: myToken.id, range } : null)
+  }
+  const weapon = weaponOf(c)
+  const atkRange = skillRange(c, null)
+  const atkId = useId()
 
   return (
     <div className="flex items-end gap-2 w-full">
@@ -106,19 +130,25 @@ export function Hud({ me, state, selected, openSheet, moveMode, setMoveMode }: {
       </Win>
 
       <Win className="flex-1 min-w-0" title={
-        <span>Actions <span className="text-dim normal-case tracking-normal font-normal ml-2">{target ? `Cible : ${tokenName(state, target)}` : 'Aucune cible — cliquez un token sur la carte'}</span></span>
-      } right={myTurn ? <span className="text-gold animate-pulse">À vous de jouer</span> : undefined}>
+        <span>Actions <span className="text-dim normal-case tracking-normal font-normal ml-2">{target ? `Cible : ${tokenName(state, target)}` : 'Aucune cible — clique sur un pion de la carte'}</span></span>
+      } right={myTurn ? <span className="text-gold animate-pulse">À toi de jouer</span> : undefined}>
         <div className="flex gap-1.5 p-2 overflow-x-auto">
-          <div className="shrink-0">
-            <button type="button" className="w-[68px] h-[68px] border border-accent/40 hover:border-accent hover:bg-accent/10 flex flex-col items-center justify-between py-1 cursor-pointer"
-              onClick={() => dispatch({ type: 'useSkill', skillId: null, targetId: target?.id })} title={`Attaque de base : ${c.atk}`}>
+          <Tip id={atkId} className="shrink-0" onOpen={previewOf(null)} tip={<>
+            {blocked && <div className="text-hp font-semibold mb-1">{blocked}</div>}
+            <div className="font-bold text-accent">⚔️ Attaque de base</div>
+            <div><span className="text-dim">Dégâts </span><span className="font-mono text-hp">{weapon?.dice ?? c.atk}</span>{weapon && <span className="text-dim"> ({weapon.name})</span>}</div>
+            <div><span className="text-dim">Portée </span>{rangeLabel(atkRange)}</div>
+            <p className="text-dim mt-1 leading-snug">Sans coût. {weapon ? "Dés de l'arme en main." : 'Dés de la fiche (aucune arme à dés en main).'}</p>
+          </>}>
+            <button type="button" aria-describedby={atkId} aria-disabled={!!blocked} className={`${BTN} ${blocked ? 'border-line opacity-60' : BTN_ON}`}
+              onClick={() => dispatch({ type: 'useSkill', skillId: null, targetId: target?.id })}>
               <span className="text-xl leading-none">⚔️</span>
               <span className="text-[10px]">Attaque</span>
-              <span className="font-mono text-[10px] text-dim">{c.atk}</span>
+              <span className="font-mono text-[10px] text-dim">{weapon?.dice ?? c.atk}</span>
             </button>
-          </div>
+          </Tip>
           {actionBar(c).map(s => (
-            <SkillButton key={s.id} skill={s} mp={c.mp} cd={c.cooldowns[s.id] ?? 0} onUse={() => dispatch({ type: 'useSkill', skillId: s.id, targetId: target?.id })} />
+            <SkillButton key={s.id} skill={s} mp={c.mp} cd={c.cooldowns[s.id] ?? 0} range={skillRange(c, s.id)} blocked={blocked} onPreview={previewOf(s.id)} onUse={() => dispatch({ type: 'useSkill', skillId: s.id, targetId: target?.id })} />
           ))}
         </div>
       </Win>

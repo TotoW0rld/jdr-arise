@@ -11,10 +11,10 @@ import { lightSources, mapZones, seenTokens, zoneAt, zoneNeighbors, type Light }
 import { dispatch } from '../net/session'
 import { Guard, Props3D, SHADE, SHADOW, fadePlane, shadePatch, shadowDirty } from './Decor3D'
 import { BIG_MAP } from './tiles2d'
-import { SHADE_K, TURN_COLOR, alphaCanvas, brushAction, brushCells, isBrush, objectFits, shadeAlpha, shownObjects, shownProps, tokenLook, visibleCells, type MapProps, type Stroke } from './map'
+import { SHADE_K, TURN_COLOR, alphaCanvas, brushAction, brushCells, isBrush, objectFits, shadeAlpha, shownObjects, shownProps, tokenLook, useRangeCells, visibleCells, type MapProps, type Stroke } from './map'
 import { Tiles3D, footprint } from './Tiles3D'
 import { Haze, Horizon3D, Sky3D } from './Horizon3D'
-import { Figure, PathPreview, PawnMotion } from './Pawn3D'
+import { Figure, PathPreview, PawnMotion, RangePreview } from './Pawn3D'
 import { heldItems, Motion } from './pawns'
 import { budgetOf, moverOf, planPath, tokenAt } from './walk'
 import { skyFor } from './horizon'
@@ -232,7 +232,7 @@ function SunFollow({ sun, dir, dist, res }: { sun: RefObject<THREE.DirectionalLi
 }
 
 // 1 case = 1 unité ; la case (x, y) a son centre en (x + .5, 0, y + .5) dans le groupe carte.
-export function Map3D({ state, assets, me, selected, select, tool, onCell, moveMode = 'marche' }: MapProps) {
+export function Map3D({ state, assets, me, selected, select, tool, onCell, moveMode = 'marche', rangePreview }: MapProps) {
   const map = activeMap(state)
   const isMj = me.role === 'mj'
   const tokens = state.tokens.filter(t => t.mapId === map.id)
@@ -320,6 +320,10 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell, moveM
   const budget = mover && budgetOf(state, mover, isMj)
   // pions vus (MJ : tous) : seuls contournés par l'aperçu et le chemin envoyé, comme la validation de l'hôte (un pion caché n'est pas trahi) ;
   // cliquer la case d'un pion vu et affiché le sélectionne
+  // aperçu de portée (survol d'une compétence) : recalculé seulement si le pion bouge ou la portée change
+  const rt = rangePreview ? shown.find(t => t.id === rangePreview.tokenId) : undefined
+  const rangeAt = useRangeCells(map.cols, map.rows, rt?.x, rt?.y, rt && rangePreview?.range)
+  const ranged = rt && rangeAt && { cells: rangeAt, color: tokenLook(state, rt).color }
   const seen = seenTokens(map, state.tokens, me.id, isMj) // quelques pions : pas de mémo (le compilateur React le refuse ici)
   // shortcut: pion vu (isVisible) mais d'une autre zone que celle affichée en 3D : contourné et sans aperçu sur sa case, ce qui l'indique, à filtrer comme `shown` si la 2D cache aussi les autres zones
   const pickable = seen.filter(t => shown.includes(t))
@@ -501,6 +505,7 @@ export function Map3D({ state, assets, me, selected, select, tool, onCell, moveM
           )}
           {/* lumière du tour actif : toujours montée (intensité 0 sans pion actif affiché) : nombre de lumières constant, pas de recompilation des shaders */}
           <pointLight ref={m.light} position={turn ? [turn.x + 0.5, 1.6, turn.y + 0.5] : [0, -5, 0]} color={TURN_COLOR} intensity={turn ? 6 : 0} distance={3.5} />
+          {ranged && <RangePreview cells={ranged.cells} cols={map.cols} color={ranged.color} y={tuiles ? 0.095 : 0.035} />}
           {mover && !drag && <PathPreview m={m} map={map} tokens={seen} mover={mover} isMj={isMj} mode={moveMode} budget={budget} y={tuiles ? 0.1 : 0.04} />}
           {shown.map(t => {
             const look = tokenLook(state, t)

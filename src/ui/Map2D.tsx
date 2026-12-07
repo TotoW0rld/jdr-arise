@@ -5,7 +5,7 @@ import { reachable } from '../game/path'
 import { PROPS, VISION, type PropKind, type Token } from '../game/types'
 import { lightSources, lockedCells, seenTokens } from '../game/vision'
 import { dispatch } from '../net/session'
-import { TURN_COLOR, SHADE_K, brushAction, brushCells, isBrush, objectFits, shadeCanvas, shownProps, tokenLook, visibleCells, type MapProps, type Stroke } from './map'
+import { TURN_COLOR, SHADE_K, brushAction, brushCells, isBrush, objectFits, shadeCanvas, shownProps, tokenLook, useRangeCells, visibleCells, type MapProps, type Stroke } from './map'
 import { PATH_BAD, PATH_COLOR, budgetOf, moverOf, planPath, prune, stepWalker, track, type Walker } from './walk'
 import { BIG_MAP, FOLLOW_CELLS, blockRes, blocksToDraw, mapBlocks, spritePlace, spriteUrl, toEvict, toPlace, type Block } from './tiles2d'
 
@@ -102,7 +102,7 @@ const PROP_ICON: Record<PropKind, (c: CanvasRenderingContext2D) => void> = {
   },
 }
 
-export function Map2D({ state, assets, me, selected, select, tool, onCell, moveMode = 'marche' }: MapProps) {
+export function Map2D({ state, assets, me, selected, select, tool, onCell, moveMode = 'marche', rangePreview }: MapProps) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const view = useRef({ scale: 1, x: 0, y: 0 })
   const drag = useRef<Drag | null>(null)
@@ -139,6 +139,10 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell, moveM
     const pm = t && budgetOf(state, t, isMj)
     return t && pm ? reachable(m, seen, t, pm, { tokenId: t.id, isMj, mode: moveMode }) : null
   }, [state, seen, me, selected, tool, moveMode])
+  // aperçu de portée (survol d'une compétence) : recalculé seulement si le pion bouge ou la portée change
+  const rt = rangePreview ? shown.find(t => t.id === rangePreview.tokenId) : undefined
+  const rangeAt = useRangeCells(map.cols, map.rows, rt?.x, rt?.y, rt && rangePreview?.range)
+  const ranged = rt && rangeAt && { cells: rangeAt, color: tokenLook(state, rt).color }
   // grande carte en tuiles, côté joueur : vue centrée sur le groupe, qui le suit (comme Follow en 3D) ; le MJ voit toute la carte
   const follow = tuiles && !isMj && Math.max(map.cols, map.rows) > BIG_MAP
   const party = tokens.filter(t => t.playerId)
@@ -339,6 +343,12 @@ export function Map2D({ state, assets, me, selected, select, tool, onCell, moveM
     if (reach) {
       ctx.fillStyle = PATH_COLOR[moveMode]; ctx.globalAlpha = 0.2
       for (const i of reach.keys()) ctx.fillRect((i % map.cols) * CELL + 2, Math.floor(i / map.cols) * CELL + 2, CELL - 4, CELL - 4)
+      ctx.globalAlpha = 1
+    }
+    // aperçu de portée : teinte du pion (accent de classe), au-dessus du masque comme les cases atteignables
+    if (ranged) {
+      ctx.fillStyle = ranged.color; ctx.globalAlpha = 0.18
+      for (const i of ranged.cells) ctx.fillRect((i % map.cols) * CELL + 2, Math.floor(i / map.cols) * CELL + 2, CELL - 4, CELL - 4)
       ctx.globalAlpha = 1
     }
     // les personnages se dessinent par-dessus l'obscurité et le brouillard : un joueur voit toujours son groupe

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { MapDef, Token } from '../game/types'
 import { isVisible, zoneAt, zoneNeighbors } from '../game/vision'
-import { SHADE_K, brushCells, imageKey, instanceGroups, lineCells, shadeAlpha, shownObjects, visibleCells, type Stroke } from './map'
+import { SHADE_K, brushCells, imageKey, instanceGroups, lineCells, rangeCells, shadeAlpha, shownObjects, visibleCells, type Stroke } from './map'
 
 // Carte 6×4 dans le brouillard, seule la case (5, 3) révélée, plein jour.
 const map: MapDef = {
@@ -147,4 +147,11 @@ test('brushCells : peint le segment depuis la case précédente du glisser, Maj 
   expect(cells.sort((a, b) => a - b)).toEqual([1, 2, 3].flatMap(y => [4, 5, 6].map(x => y * 10 + x)))
   // bord de carte : les cases hors carte du 3×3 sont ignorées
   expect(brushCells(m, { x: 0, y: 0 }, true, { seen: new Set() }).sort((a, b) => a - b)).toEqual([0, 1, 10, 11])
+})
+
+test('aperçu de portée : losange Manhattan sans la case du pion, coupé au bord', () => {
+  expect(rangeCells(10, 10, 5, 5, 1).sort((a, b) => a - b)).toEqual([45, 54, 56, 65])
+  expect(rangeCells(10, 10, 5, 5, 2)).toHaveLength(12) // 2r(r+1)
+  expect(rangeCells(10, 10, 0, 0, 2).sort((a, b) => a - b)).toEqual([1, 2, 10, 11, 20]) // coin : seulement dans la grille
+  expect(rangeCells(10, 10, 5, 5, 0)).toEqual([])
 })

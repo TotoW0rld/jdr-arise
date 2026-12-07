@@ -163,6 +163,24 @@ const mx = new THREE.Matrix4()
  * Aperçu du clic-chemin : pastilles sur les cases (couleur du mode, rouge si refusé, une seule rouge si impossible), coût / PM près
  * de la dernière, et en combat les cases atteignables. Recalculé quand la case survolée change (`Motion.aim`, appelé par Map3D) ou l'état.
  */
+/** Aperçu de portée : cases teintées (`rangeCells`), une seule InstancedMesh, sans rayon (les clics passent au sol). */
+export function RangePreview({ cells, cols, color, y }: { cells: number[]; cols: number; color: string; y: number }) {
+  const im = useRef<THREE.InstancedMesh>(null)
+  const cap = 2 ** Math.ceil(Math.log2(Math.max(64, cells.length)))
+  useLayoutEffect(() => {
+    const m = im.current
+    if (!m) return
+    cells.forEach((i, n) => m.setMatrixAt(n, mx.makeTranslation((i % cols) + 0.5, y, Math.floor(i / cols) + 0.5)))
+    m.count = cells.length
+    m.instanceMatrix.needsUpdate = true
+  }, [cells, cap, cols, y])
+  return (
+    <instancedMesh key={cap} ref={im} args={[SQUARE, undefined, cap]} frustumCulled={false} raycast={noRay} renderOrder={1}>
+      <meshBasicMaterial color={color} transparent opacity={0.22} depthWrite={false} toneMapped={false} fog={false} />
+    </instancedMesh>
+  )
+}
+
 export function PathPreview({ m, map, tokens, mover, isMj, mode, budget, y }: {
   m: Motion; map: MapDef; tokens: Token[]; mover: Token; isMj: boolean; mode: MoveMode; budget?: number; y: number
 }) {

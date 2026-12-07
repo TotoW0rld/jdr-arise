@@ -2,7 +2,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import * as THREE from 'three'
 import type { DiceSkin, LogEntry } from '../game/types'
-import { BOUNCES, CAMERA, FADE, HOLD, ROLL, SKINS, dieModel, dropY, emitShare, restQuaternion, rgb, rollOutcome, splitRoll, type DieKind, type Emitter, type SkinLook } from './dice'
+import { BOUNCES, CAMERA, FADE, HOLD, ROLL, SKINS, dieModel, dropY, emitShare, restQuaternion, rgb, rollOutcome, splitRoll, totalText, type DieKind, type Emitter, type SkinLook } from './dice'
 import { playDice, preloadDice } from './diceSound'
 
 const GOLD = '#e9c46a'
@@ -280,10 +280,10 @@ const FAIL_SMOKE: Emitter = { tile: 2, color: '#b01c1c', to: '#2a0505', size: 0.
 
 const ease = (p: number) => p * p * (3 - 2 * p)
 
-interface Roll { id: number; sides: number; values: number[]; mod: number; skin: DiceSkin; t0: number; slot: number }
+interface Roll { id: number; sides: number; values: number[]; mod: number; skin: DiceSkin; t0: number; slot: number; kept?: number }
 
-/** Éclair + onde de choc du critique, sur le dé seul (x = 0). */
-function Shock({ z, t0, color }: { z: number; t0: number; color: string }) {
+/** Éclair + onde de choc du critique, sur le dé seul ou le dé gardé (x). */
+function Shock({ x, z, t0, color }: { x: number; z: number; t0: number; color: string }) {
   const ring = useRef<THREE.Mesh>(null), bolt = useRef<THREE.Mesh>(null)
   const [geo] = useState(() => { // ruban en zigzag du haut vers le dé, face à la caméra
     const view = new THREE.Vector3(...CAMERA).normalize(), p: number[] = []
@@ -310,7 +310,7 @@ function Shock({ z, t0, color }: { z: number; t0: number; color: string }) {
     }
   })
   return (
-    <>
+    <group position-x={x}>
       <mesh ref={ring} rotation-x={-Math.PI / 2} position={[0, 0.03, z]} visible={false} renderOrder={2}>
         <ringGeometry args={[0.85, 1, 48]} />
         <meshBasicMaterial color={color} transparent blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
@@ -318,32 +318,34 @@ function Shock({ z, t0, color }: { z: number; t0: number; color: string }) {
       <mesh ref={bolt} geometry={geo} visible={false} renderOrder={2}>
         <meshBasicMaterial color="#e6f6ff" transparent blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
       </mesh>
-    </>
+    </group>
   )
 }
 
-function Total({ value, z, t0 }: { value: number; z: number; t0: number }) {
+function Total({ text, z, t0 }: { text: string; z: number; t0: number }) {
   const mat = useRef<THREE.SpriteMaterial>(null)
   const texture = useMemo(() => {
-    const cv = document.createElement('canvas')
-    cv.width = 256; cv.height = 64
+    const cv = document.createElement('canvas'), font = '700 44px Rajdhani, sans-serif'
+    const c0 = cv.getContext('2d')!
+    c0.font = font
+    cv.width = Math.max(256, Math.ceil(c0.measureText(text).width) + 24); cv.height = 64 // largeur suivant le texte (avantage : plus long)
     const c = cv.getContext('2d')!
-    c.font = '700 44px Rajdhani, sans-serif'
+    c.font = font
     c.textAlign = 'center'; c.textBaseline = 'middle'
     c.lineWidth = 6; c.strokeStyle = 'rgba(0,0,0,.85)'
-    c.strokeText(`= ${value}`, 128, 34)
-    c.fillStyle = GOLD; c.fillText(`= ${value}`, 128, 34)
+    c.strokeText(text, cv.width / 2, 34)
+    c.fillStyle = GOLD; c.fillText(text, cv.width / 2, 34)
     const t = new THREE.CanvasTexture(cv)
     t.colorSpace = THREE.SRGBColorSpace
     return t
-  }, [value])
+  }, [text])
   useEffect(() => () => texture.dispose(), [texture])
   useFrame(() => {
     const t = performance.now() / 1000 - t0
     if (mat.current) mat.current.opacity = Math.min(1, Math.max(0, (t - ROLL) * 4), 1 - Math.max(0, t - ROLL - HOLD) / FADE)
   })
   return (
-    <sprite position={[0, 0.2, z]} scale={[2.4, 0.6, 1]} renderOrder={10 /* au-dessus des effets */}>
+    <sprite position={[0, 0.2, z]} scale={[(2.4 * texture.image.width) / 256, 0.6, 1]} renderOrder={10 /* au-dessus des effets */}>
       <spriteMaterial ref={mat} map={texture} transparent depthTest={false} opacity={0} />
     </sprite>
   )
@@ -351,6 +353,7 @@ function Total({ value, z, t0 }: { value: number; z: number; t0: number }) {
 
 function RollView({ roll, done }: { roll: Roll; done: (id: number) => void }) {
   const k = SKINS[roll.skin]
+  const gl = useThree(s => s.gl)
   // Tout ce qui vit le temps du jet : dés, un matériau atlas par type de dé, particules.
   const [r] = useState(() => {
     // shortcut: un nombre de faces sans modèle (ni d4…d20 ni d100) n'affiche aucun dé, seul le journal donne le résultat ; ajouter une pastille si ces dés servent en jeu
@@ -358,11 +361,17 @@ function RollView({ roll, done }: { roll: Roll; done: (id: number) => void }) {
     const cols = Math.min(dice.length, PER_ROW), rows = Math.ceil(dice.length / PER_ROW)
     const z0 = (roll.slot - 1) * 3 - ((rows - 1) * GAP) / 2
     const mats = new Map<string, THREE.MeshStandardMaterial>()
+    // avantage / désavantage : deux d20, `kept` = le dé gardé (contour accent) ; l'autre a son propre matériau, assombri à l'arrêt
+    const keep = roll.kept !== undefined && dice.length === roll.values.length ? roll.kept : undefined
+    const dim = keep === undefined ? null : dieMaterial(roll.skin, dice[1 - keep].kind)
+    const outline = keep === undefined ? null : new THREE.MeshBasicMaterial({
+      color: getComputedStyle(gl.domElement).getPropertyValue('--accent').trim() || '#7cc7ff', // teinte de classe (Game.tsx), Système par défaut
+      side: THREE.BackSide, transparent: true, opacity: 0, depthWrite: false, toneMapped: false })
     const items = dice.map((d, i) => {
       const x = ((i % PER_ROW) - (cols - 1) / 2) * GAP, z = z0 + Math.floor(i / PER_ROW) * GAP
       const model = dieModel(d.kind)
       if (!mats.has(d.kind)) mats.set(d.kind, dieMaterial(roll.skin, d.kind))
-      return { ...d, x, z, model, geometry: atlasGeometry(d.kind), material: mats.get(d.kind)!,
+      return { ...d, x, z, model, geometry: atlasGeometry(d.kind), material: dim && i !== keep ? dim : mats.get(d.kind)!,
         // trajectoire tirée au hasard ; seule l'orientation finale compte, et elle vient de la valeur reçue
         target: restQuaternion(d.kind, d.label),
         axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(),
@@ -372,14 +381,14 @@ function RollView({ roll, done }: { roll: Roll; done: (id: number) => void }) {
     })
     const edge = edgeMaterial(k)
     const scan = k.scan ? new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e3) : null // garde y < constant
-    if (scan) for (const m of [...mats.values(), ...(edge ? [edge] : [])]) m.clippingPlanes = [scan]
-    const outcome = rollOutcome(roll.sides, roll.values)
+    if (scan) for (const m of [...mats.values(), edge, dim, outline]) if (m) m.clippingPlanes = [scan]
+    const outcome = rollOutcome(roll.sides, roll.values, roll.kept)
     const fx = k.halo || k.trail || k.bounce || outcome ? new Sparks(k.halo ? items.length : 0) : null
-    return { items, z0, rows, mats, edge, scan, outcome, fx, share: emitShare(items.length) }
+    return { items, z0, rows, mats, edge, scan, outcome, fx, share: emitShare(items.length), keep, main: keep ?? 0, dim, outline }
   })
   const meshes = useRef<(THREE.Mesh | null)[]>([])
   const live = useRef({ acc: 0, bounce: 0, hit: false, ended: false }) // compteurs du roulé
-  useEffect(() => () => { r.mats.forEach(m => m.dispose()); r.edge?.dispose(); r.fx?.dispose() }, [r])
+  useEffect(() => () => { r.mats.forEach(m => m.dispose()); r.edge?.dispose(); r.fx?.dispose(); r.dim?.dispose(); r.outline?.dispose() }, [r])
 
   useFrame((state, delta) => {
     const t = performance.now() / 1000 - roll.t0, dt = Math.min(delta, 0.05), L = live.current
@@ -399,6 +408,9 @@ function RollView({ roll, done }: { roll: Roll; done: (id: number) => void }) {
     const dark = r.outcome === 'echec' ? 1 - 0.5 * stop : 1 // échec : le dé s'assombrit
     const { mats, edge, scan } = r
     for (const m of mats.values()) { m.opacity = fade; m.emissiveIntensity = (k.glow * (1 + (k.settle ?? 0) * stop) + crit) * dark; m.color.setScalar(dark) }
+    const d = 1 - 0.65 * stop // dé écarté : assombri à l'arrêt ; dé gardé : contour qui apparaît
+    r.dim?.setValues({ opacity: fade * (1 - 0.35 * stop), emissiveIntensity: k.glow * d }); r.dim?.color.setScalar(d)
+    r.outline?.setValues({ opacity: 0.9 * stop * fade })
     edge?.setValues({ opacity: fade * (t < 0.45 ? (Math.sin(t * 60) > 0 ? 1 : 0.4) : 0.9) }) // fil de fer qui grésille au scan
     scan?.set(scan.normal, t < 0.45 ? y - 0.8 + 1.7 * clamp01(t / 0.45) : 1e3) // apparition en scan, de bas en haut
     const fx = r.fx
@@ -412,7 +424,7 @@ function RollView({ roll, done }: { roll: Roll; done: (id: number) => void }) {
     for (; L.bounce < BOUNCES.length && t >= BOUNCES[L.bounce]; L.bounce++) { // étincelles aux rebonds
       if (k.bounce) r.items.forEach((_, i) => { const q = at(i); if (q && Math.random() < k.bounce!.n * r.share) fx.spawn(k.bounce!, q.x, 0.05, q.z, Math.max(1, Math.round(k.bounce!.n * r.share))) })
     }
-    const q0 = at(0)
+    const q0 = at(r.main) // dé seul, ou dé gardé
     if (!L.hit && t >= ROLL && q0) {
       L.hit = true
       if (r.outcome === 'critique') {
@@ -426,7 +438,7 @@ function RollView({ roll, done }: { roll: Roll; done: (id: number) => void }) {
       }
     }
     if (r.outcome === 'echec' && q0 && t >= ROLL && t < ROLL + 1.2 && Math.random() < FAIL_SMOKE.n * dt) fx.spawn(FAIL_SMOKE, q0.x + (Math.random() - 0.5) * 0.6, 0.3, q0.z, 1)
-    if (k.halo) r.items.forEach((_, i) => { const q = at(i); if (q) fx.halo(i, q.x, q.y, q.z, k.halo!, k.haloSize! * (1 + 0.5 * (k.settle ?? 0) * stop), (0.35 + 0.25 * stop) * fade) })
+    if (k.halo) r.items.forEach((_, i) => { const q = at(i); if (q) fx.halo(i, q.x, q.y, q.z, k.halo!, k.haloSize! * (1 + 0.5 * (k.settle ?? 0) * stop), (0.35 + 0.25 * stop) * fade * (r.dim && i !== r.keep ? 1 - 0.8 * stop : 1)) })
     fx.update(dt, fade)
   })
 
@@ -436,11 +448,12 @@ function RollView({ roll, done }: { roll: Roll; done: (id: number) => void }) {
       {r.items.map((d, i) => (
         <mesh key={i} ref={el => { meshes.current[i] = el }} geometry={d.geometry} material={d.material} position-y={20} visible={false}>
           {r.edge && <lineSegments geometry={dieEdges(d.kind)} material={r.edge} renderOrder={1} scale={1.002} />}
+          {r.outline && i === r.keep && <mesh geometry={d.geometry} material={r.outline} scale={1.14} /* faces arrière agrandies : contour */ />}
         </mesh>
       ))}
       {r.fx && <primitive object={r.fx.points} />}
-      {r.outcome === 'critique' && <Shock z={r.items[0].z} t0={roll.t0} color={k.burst} />}
-      <Total value={roll.values.reduce((s, v) => s + v, 0) + roll.mod} t0={roll.t0} z={r.z0 + (r.rows - 1) * GAP + 1.1} />
+      {r.outcome === 'critique' && <Shock x={r.items[r.main].x} z={r.items[r.main].z} t0={roll.t0} color={k.burst} />}
+      <Total text={totalText(roll.values, roll.mod, r.keep)} t0={roll.t0} z={r.z0 + (r.rows - 1) * GAP + 1.1} />
     </>
   )
 }
@@ -481,12 +494,12 @@ function rollSounds(r: Omit<Roll, 'slot'>, now: number) {
   playDice('lancer', r.skin, d)
   if (r.skin === 'systeme') playDice('systeme', r.skin, d)
   for (const b of BOUNCES) playDice('rebond', r.skin, d + b)
-  const o = rollOutcome(r.sides, r.values)
+  const o = rollOutcome(r.sides, r.values, r.kept)
   if (o === 'critique') { playDice('critique', r.skin, d + ROLL); playDice('systeme', r.skin, d + ROLL) }
   if (o === 'echec') playDice('echec', r.skin, d + ROLL)
 }
 
-type DiceIn = { id: number; sides: number; values: number[]; mod: number; skin?: DiceSkin }
+type DiceIn = { id: number; sides: number; values: number[]; mod: number; skin?: DiceSkin; kept?: number }
 
 /** Calque des dés : au-dessus de la carte (2D ou 3D), sous les panneaux, n'intercepte pas la souris. N'anime que les jets reçus après le montage. */
 export function DiceTray({ log }: { log: LogEntry[] }) {
@@ -515,7 +528,7 @@ export function DiceTray({ log }: { log: LogEntry[] }) {
     let id = -1
     const w = window as unknown as { __diceDemo?: object }
     w.__diceDemo = {
-      roll: (sides: number, values: number[], skin: DiceSkin = 'classique') => add([{ id: id--, sides, values, mod: 0, skin }]),
+      roll: (sides: number, values: number[], skin: DiceSkin = 'classique', kept?: number) => add([{ id: id--, sides, values, mod: 0, skin, kept }]),
       keep: (on: boolean) => setKeep(on),
     }
     return () => { delete w.__diceDemo }
@@ -531,7 +544,7 @@ export function DiceTray({ log }: { log: LogEntry[] }) {
         <directionalLight position={LIGHT} intensity={3.2} />
         {rolls.map(r => <RollView key={r.id} roll={r} done={id => setRolls(rs => rs.filter(x => x.id !== id))} />)}
       </Canvas>
-      {rolls.map(r => { const o = rollOutcome(r.sides, r.values); return o && <CritBanner key={r.id} id={r.id} t0={r.t0} outcome={o} /> })}
+      {rolls.map(r => { const o = rollOutcome(r.sides, r.values, r.kept); return o && <CritBanner key={r.id} id={r.id} t0={r.t0} outcome={o} /> })}
     </div>
   )
 }

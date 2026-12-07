@@ -1,5 +1,6 @@
 // Modèles de dés 3D (pur, sans DOM) : géométrie, faces étiquetées, orientation finale. Utilisé par Dice3D.tsx, testé par dice.test.ts.
 import * as THREE from 'three'
+import { keptDice } from '../game/rules'
 import type { DiceSkin } from '../game/types'
 
 export type DieKind = 'd4' | 'd6' | 'd8' | 'd10' | 'd12' | 'd20' | 'd00' | 'd0' // d00/d0 = dizaines/unités du d100
@@ -126,10 +127,24 @@ export const dropY = (p: number) => 0.7 * 4 * (1 - p) ** 2 * Math.abs(Math.cos(p
 export const BOUNCES = [1, 3, 5].map(k => (k / 7) * ROLL)
 
 export type Outcome = 'critique' | 'echec' | null
-/** Critique = valeur max, échec = 1, seulement pour un jet d'un seul dé affichable (d100 : 100 / 1). Plusieurs dés : jamais. */
-export function rollOutcome(sides: number, values: number[]): Outcome {
+/**
+ * Critique = valeur max, échec = 1, seulement pour un jet d'un seul dé affichable (d100 : 100 / 1). Plusieurs dés : jamais.
+ * Avantage / désavantage (`kept`) : se lit sur le dé gardé (`keptDice`), pas sur l'autre.
+ */
+export function rollOutcome(sides: number, all: number[], kept?: number): Outcome {
+  const values = keptDice({ values: all, kept })
   if (values.length !== 1 || !splitRoll(sides, values[0])) return null
   return values[0] === sides ? 'critique' : values[0] === 1 ? 'echec' : null
+}
+
+/** Texte du total sous les dés, comme le journal : `= 12`, ou `avantage : 17 / 5 → 17 (+2 = 19)` avec un dé gardé. */
+export function totalText(values: number[], mod: number, kept?: number) {
+  const sum = keptDice({ values, kept }).reduce((s, v) => s + v, 0)
+  if (kept === undefined) return `= ${sum + mod}`
+  const [a, b] = values, other = values[1 - kept]
+  // shortcut: le moteur n'envoie que l'index gardé, le mot se déduit des valeurs (égalité : aucun mot) ; lire un `dice.adv` si le moteur l'ajoute
+  const word = sum > other ? 'avantage : ' : sum < other ? 'désavantage : ' : ''
+  return `${word}${a} / ${b} → ${sum}${mod ? ` (${mod > 0 ? '+' : ''}${mod} = ${sum + mod})` : ''}`
 }
 
 /** Part des particules émises par dé : un jet de 20 dés n'en émet pas 20 fois plus. */

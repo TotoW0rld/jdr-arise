@@ -1,15 +1,16 @@
 // Moteur de partie : exécuté uniquement chez l'hôte, qui fait autorité. Les clients envoient des actions.
 import {
-  actionBar, defense, endTurnTick, fullRest, gainXp, importCharacter, maxHp, maxMp, maxPm, PM_BASE, power, rollDice, sanitizeItem, skillEffect, uid,
+  actionBar, defense, endTurnTick, fullRest, gainXp, importCharacter, maxHp, maxMp, maxPm, PM_BASE, power, ROLL_COOLDOWN_MS, rollDice, sanitizeItem, skillEffect, uid,
 } from './rules'
 import {
-  ATTRS, CLASSES, DICE_SKINS, MOVE_MODES, PROPS, TORCH_RADIUS, VISION, type Attr, type Character, type DiceSkin, type Fx, type GameState, type Item, type LogEntry, type MapDef,
+  ATTRS, CLASSES, DICE_SKINS, MOVE_MODES, PROPS, TORCH_RADIUS, VISION, type Attr, type Character, type Combat, type DiceSkin, type Fx, type GameState, type Item, type LogEntry, type MapDef,
   type MapMode, type MoveMode, type MapObject, type MapProp, type MapZone, type PropKind, type Role, type Slot, type Step, type Token, type Vision,
 } from './types'
 import { TILE, type TileDef } from './tiles'
 import { presetOf } from './characters'
 import { itemModel } from './items'
 import { checkPath, pathCost } from './path'
+import { cellDistance, skillRange, weaponOf } from './ranges'
 import { forgetZones, lockedCells, mapZones, newRevealed, seenTokens, zonesNear } from './vision'
 
 export type Action =
@@ -27,20 +28,26 @@ export type Action =
   | { type: 'unequip'; slot: Slot }
   | { type: 'useItem'; itemId: string }
   | { type: 'dropItem'; itemId: string }
-  | { type: 'roll'; sides: number; count: number; mod: number; label?: string; hidden?: boolean }
+  | { type: 'roll'; sides: number; count: number; mod: number; label?: string; hidden?: boolean; adv?: 'avantage' | 'desavantage' } // adv : 1d20 seulement
   | { type: 'moveToken'; tokenId: string; x: number; y: number }
   | { type: 'moveAlong'; tokenId: string; path: [number, number][]; mode: MoveMode } // path : départ compris
   | { type: 'setLight'; tokenId: string; on: boolean }
   | { type: 'endTurn' }
   | { type: 'setModel'; tokenId?: string; model: string | null } // joueur : sa figurine ; MJ : celle du token visé
   | { type: 'setDiceSkin'; skin: DiceSkin } // skin de dés de l'émetteur (joueur ou MJ)
+  | { type: 'rollInitiative' } // son initiative, pendant prepareCombat
   // MJ
   | { type: 'setRole'; playerId: string; role: Role }
   | { type: 'addMonster'; monster: { name: string; hp: number; init: number; xp: number; atk: string; model?: string }; x: number; y: number }
   | { type: 'removeToken'; tokenId: string }
   | { type: 'applyHp'; tokenId: string; delta: number }
   | { type: 'monsterAttack'; tokenId: string; targetId: string }
-  | { type: 'startCombat' }
+  | { type: 'startCombat' } // initiative tirée automatiquement pour tous
+  | { type: 'prepareCombat' } // initiative saisie : demande aux joueurs
+  | { type: 'setInitiative'; tokenId: string; value: number | null }
+  | { type: 'rollInitiativeFor'; tokenId: string }
+  | { type: 'beginCombat'; order?: string[] } // order : ordre choisi par le MJ, sinon tri décroissant
+  | { type: 'cancelInitiative' }
   | { type: 'endCombat'; xp?: number }
   | { type: 'giveXp'; playerId: string; amount: number }
   | { type: 'allowSubclass'; playerId: string; allowed: boolean }
@@ -64,7 +71,7 @@ export type Action =
   | { type: 'setScenario'; scenario: Step[] }
 
 const MJ_ONLY = new Set<Action['type']>([
-  'addMonster', 'removeToken', 'applyHp', 'monsterAttack', 'startCombat', 'endCombat', 'giveXp', 'allowSubclass', 'giveItem', 'rest',
+  'addMonster', 'removeToken', 'applyHp', 'monsterAttack', 'startCombat', 'prepareCombat', 'setInitiative', 'rollInitiativeFor', 'beginCombat', 'cancelInitiative', 'endCombat', 'giveXp', 'allowSubclass', 'giveItem', 'rest',
   'addMap', 'updateMap', 'setActiveMap', 'removeMap', 'fogPaint', 'fogAll', 'paintProps', 'setProps', 'paintTiles', 'placeObject', 'removeObject', 'toggleLight', 'setZone', 'setQuest', 'message', 'setScenario',
 ])
 
@@ -273,9 +280,32 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
   /** PM max d'un token en combat : maxPm de la fiche, PM_BASE pour un monstre. */
   const pmMax = (t: Token) => { const pc = t.playerId ? s.players[t.playerId]?.character : null; return pc ? maxPm(pc) : PM_BASE }
   /** Début de tour : le token actif retrouve tous ses PM. */
-  const refillPm = () => { const t = tokenOn(activeTokenId(s)); if (s.combat && t) s.combat.pm = { ...s.combat.pm, [t.id]: pmMax(t) } }
+  const refillPm = () => {
+    const t = tokenOn(activeTokenId(s))
+    if (s.combat && t) { s.combat.pm = { ...s.combat.pm, [t.id]: pmMax(t) }; s.combat.acts = { ...s.combat.acts, [t.id]: 0 } }
+  }
+  /** Bonus d'initiative : ⌊AGI / 10⌋ (joueur), `init` (monstre). */
+  const initMod = (t: Token) => { const pc = t.playerId ? s.players[t.playerId]?.character : null; return pc ? Math.floor(pc.attrs.agi / 10) : t.monster?.init ?? 0 }
+  /** Combattants de la carte active : joueurs avec fiche (même à 0 PV : leur tour est sauté, un soin les remet dans la boucle), monstres vivants. */
+  const fighters = () => s.tokens.filter(t => t.mapId === map.id && (t.playerId ? !!s.players[t.playerId]?.character : tokenHp(s, t)[0] > 0))
+  /** Jet d'initiative journalisé (dés visibles), enregistré dans s.initiative. */
+  const rollInit = (t: Token) => {
+    const r = rollDice('1d20')!.total, mod = initMod(t)
+    s.initiative!.entries[t.id] = r + mod
+    log('roll', `${tokenName(s, t)} lance l'initiative : 1d20${mod ? (mod > 0 ? `+${mod}` : mod) : ''} → ${r + mod}`, { dice: { sides: 20, values: [r], mod, ...(actor?.diceSkin && { skin: actor.diceSkin }) } })
+  }
+  /** Démarre le combat dans cet ordre : le premier combattant debout commence. */
+  const begin = (order: Combat['order']) => {
+    const first = order.findIndex(o => tokenHp(s, tokenOn(o.tokenId)!)[0] > 0)
+    if (first < 0) return deny('Aucun combattant sur la carte')
+    s.combat = { order, turn: first, round: 1, xpPool: 0 }
+    delete s.initiative
+    refillPm()
+    log('system', `Combat engagé ! Initiative : ${order.map(o => `${tokenName(s, tokenOn(o.tokenId)!)} (${o.init})`).join(' › ')}`, { toast: true })
+    return s
+  }
   const giveItem = (c: Character, item: Item) => {
-    const same = c.inventory.find(i => i.name === item.name && i.slot === item.slot && i.hp === item.hp && i.mp === item.mp)
+    const same = c.inventory.find(i => i.name === item.name && i.slot === item.slot && i.hp === item.hp && i.mp === item.mp && i.dice === item.dice && i.range === item.range)
     if (same) same.qty += item.qty
     else c.inventory.push(item)
   }
@@ -373,21 +403,27 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       const self = tokenOn(s.tokens.find(t => t.playerId === actorId)?.id)
       const skill = action.skillId === null ? null : actionBar(c).find(sk => sk.id === action.skillId)
       if (skill === undefined) break
-      if (skill) {
-        if (c.cooldowns[skill.id] > 0) return deny(`${skill.name} : encore ${c.cooldowns[skill.id]} tour(s)`)
-        if (c.mp < skill.cost) return deny('Mana insuffisant')
-        c.mp -= skill.cost
-        c.cooldowns[skill.id] = skill.cd
-      }
-      const effect = skill ? skillEffect(skill) : { kind: 'dmg' as const, expr: c.atk }
-      const label = skill ? `${skill.icon} ${skill.name}` : '⚔️ Attaque'
+      // en combat, un joueur agit à son tour, dans sa limite d'actions (attaque de base ou compétence) ; le MJ n'est pas limité
+      const acts = s.combat && self ? s.combat.acts?.[self.id] ?? 0 : 0
+      if (s.combat && !isMj && (!self || activeTokenId(s) !== self.id)) return deny("Ce n'est pas ton tour")
+      if (s.combat && !isMj && acts >= (c.actionsPerTurn ?? 1)) return deny("Plus d'action ce tour")
+      if (skill && c.cooldowns[skill.id] > 0) return deny(`${skill.name} : encore ${c.cooldowns[skill.id]} tour(s)`)
+      if (skill && c.mp < skill.cost) return deny('Mana insuffisant')
+      const weapon = weaponOf(c)
+      const effect = skill ? skillEffect(skill) : { kind: 'dmg' as const, expr: weapon?.dice ?? c.atk }
+      const target = effect ? tokenOn(action.targetId) ?? (effect.kind === 'heal' ? self : undefined) : undefined
+      if (effect?.kind === 'dmg' && !target) return deny('Choisis une cible')
+      const range = skillRange(c, action.skillId)
+      if (!isMj && target && self && cellDistance(self, target) > range) return deny(`Hors de portée (${range} case${range > 1 ? 's' : ''})`)
+      if (skill) { c.mp -= skill.cost; c.cooldowns[skill.id] = skill.cd }
+      if (s.combat && self) s.combat.acts = { ...s.combat.acts, [self.id]: acts + 1 }
+      const label = skill ? `${skill.icon} ${skill.name}` : `⚔️ Attaque${weapon?.dice ? ` (${weapon.name})` : ''}`
       const cost = skill ? ` (−${skill.cost} MP, CD ${skill.cd}T)` : ''
-      const weapon = [c.equipment.mainD, c.equipment.mainG].some(i => i && itemModel(i.model)?.kind !== 'bouclier') // objet sans modèle = arme
-      const anim = fx(self, skill ? 'spell' : weapon ? 'attack' : 'punch')
+      const armed = [c.equipment.mainD, c.equipment.mainG].some(i => i && itemModel(i.model)?.kind !== 'bouclier') // objet sans modèle = arme
+      const anim = fx(self, skill ? 'spell' : armed ? 'attack' : 'punch')
       if (!effect) { log('skill', `${c.name} utilise ${label} — ${skill!.effect ?? skill!.dmg ?? skill!.heal ?? ''}${cost}`, anim); break }
       const roll = rollDice(effect.expr)!
       const total = roll.total + power(c)
-      const target = tokenOn(action.targetId) ?? (effect.kind === 'heal' ? self : undefined)
       const extra = skill?.effect ? ` · ${skill.effect}` : ''
       log('skill', `${c.name} — ${label} : ${effect.expr} → ${total} ${roll.detail}${power(c) ? `+${power(c)}` : ''}${target ? ` sur ${tokenName(s, target)}` : ''}${extra}${cost}`, anim)
       if (!target) break
@@ -428,12 +464,23 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       if (c) c.inventory = c.inventory.filter(i => i.id !== action.itemId)
       break
     case 'roll': {
+      const now = Date.now()
+      // horloge de l'hôte ; une horloge qui recule ne bloque pas
+      if (actor.rolledAt !== undefined && actor.rolledAt <= now && now - actor.rolledAt < ROLL_COOLDOWN_MS) return deny('Attends avant de relancer')
+      actor.rolledAt = now
       const sides = num(action.sides, 2, 1000), count = num(action.count, 1, 20), mod = num(action.mod, -999, 999)
-      const r = rollDice(`${count}d${sides}`)!
+      const adv = count === 1 && sides === 20 && (action.adv === 'avantage' || action.adv === 'desavantage') ? action.adv : undefined
+      const r = rollDice(`${adv ? 2 : count}d${sides}`)!
       const who = c?.name ?? actor.name
       const hidden = isMj && action.hidden === true // un joueur ne peut pas cacher son jet : drapeau ignoré
-      log('roll', `${hidden ? '(caché) ' : ''}${who} lance ${count}d${sides}${mod ? (mod > 0 ? `+${mod}` : mod) : ''}${action.label ? ` (${txt(action.label, 30)})` : ''} → ${r.total + mod} ${count > 1 || mod ? r.detail : ''}`,
-        { dice: { sides, values: r.rolls, mod, ...(actor?.diceSkin && { skin: actor.diceSkin }) }, ...(hidden && { to: actorId, hidden: true as const }) })
+      const modTxt = mod ? (mod > 0 ? `+${mod}` : `${mod}`) : ''
+      const head = `${hidden ? '(caché) ' : ''}${who} lance ${count}d${sides}${modTxt}${action.label ? ` (${txt(action.label, 30)})` : ''}`
+      const [a, b] = r.rolls
+      // avantage : meilleur des 2 d20, désavantage : le pire ; à égalité le premier
+      const kept = adv && ((adv === 'avantage') === (a >= b) ? 0 : 1)
+      const text = adv ? `${head} — ${adv === 'avantage' ? 'avantage' : 'désavantage'} : ${a} / ${b} → ${r.rolls[kept as number]}${mod ? ` (${modTxt} = ${r.rolls[kept as number] + mod})` : ''}`
+        : `${head} → ${r.total + mod} ${count > 1 || mod ? r.detail : ''}`
+      log('roll', text, { dice: { sides, values: r.rolls, mod, ...(actor.diceSkin && { skin: actor.diceSkin }), ...(adv && { kept: kept as number }) }, ...(hidden && { to: actorId, hidden: true as const }) })
       break
     }
     case 'moveToken': {
@@ -456,7 +503,7 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       const err = checkPath(map, seenTokens(map, s.tokens, actorId, isMj), action.path, { tokenId: t.id, isMj })
       if (err) return deny(err)
       const mine = s.combat && activeTokenId(s) === t.id, left = s.combat?.pm?.[t.id] ?? pmMax(t)
-      if (s.combat && !isMj && !mine) return deny("Ce n'est pas votre tour")
+      if (s.combat && !isMj && !mine) return deny("Ce n'est pas ton tour")
       if (mine && !isMj && pathCost(action.path, action.mode) > left) return deny(`Pas assez de PM (${left} restant${left > 1 ? 's' : ''})`) // budget : chemin demandé
       const occupied = new Set(s.tokens.filter(o => o.mapId === map.id && o.id !== t.id).map(o => o.y * map.cols + o.x))
       const stop = action.path.findIndex(([x, y]) => occupied.has(y * map.cols + x)) // −1 : chemin libre (pour le MJ, checkPath a déjà refusé)
@@ -479,7 +526,7 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
     case 'endTurn': {
       if (s.combat) {
         const cur = tokenOn(activeTokenId(s))
-        if (!isMj && cur?.playerId !== actorId) return deny("Ce n'est pas votre tour")
+        if (!isMj && cur?.playerId !== actorId) return deny("Ce n'est pas ton tour")
         advanceTurn()
       } else if (c) {
         actor.character = endTurnTick(c)
@@ -526,16 +573,50 @@ export function reduce(state: GameState, action: Action, actorId: string): GameS
       changeHp(target, -Math.max(0, r.total - def))
       break
     }
-    case 'startCombat': {
-      const order = s.tokens.filter(t => t.mapId === map.id && tokenHp(s, t)[0] > 0).map(t => {
-        const pc = t.playerId ? s.players[t.playerId].character! : null
-        return { tokenId: t.id, init: rollDice('1d20')!.total + (pc ? Math.floor(pc.attrs.agi / 10) : t.monster!.init) }
-      }).sort((a, b) => b.init - a.init)
-      if (!order.length) return deny('Aucun combattant sur la carte')
-      s.combat = { order, turn: 0, round: 1, xpPool: 0 }
-      refillPm()
-      log('system', `Combat engagé ! Initiative : ${order.map(o => `${tokenName(s, tokenOn(o.tokenId)!)} (${o.init})`).join(' › ')}`, { toast: true })
+    case 'startCombat':
+      if (s.combat) return deny('Combat déjà en cours')
+      return begin(fighters().map(t => ({ tokenId: t.id, init: rollDice('1d20')!.total + initMod(t) })).sort((a, b) => b.init - a.init))
+    case 'prepareCombat': {
+      if (s.combat) return deny('Combat déjà en cours')
+      const list = fighters()
+      if (!list.length) return deny('Aucun combattant sur la carte')
+      s.initiative = { entries: Object.fromEntries(list.map(t => [t.id, null])) }
+      for (const t of list) if (t.playerId) log('system', 'Lance ton initiative', { to: t.playerId, toast: true })
       break
+    }
+    case 'rollInitiative': {
+      const t = s.tokens.find(t => t.playerId === actorId)
+      if (!s.initiative || !t || !Object.hasOwn(s.initiative.entries, t.id)) return deny("Pas d'initiative à lancer")
+      if (s.initiative.entries[t.id] !== null) return deny('Initiative déjà lancée')
+      rollInit(t)
+      break
+    }
+    case 'rollInitiativeFor': {
+      const t = s.tokens.find(t => t.id === action.tokenId)
+      if (!s.initiative || !t || !Object.hasOwn(s.initiative.entries, t.id)) return state
+      rollInit(t)
+      break
+    }
+    case 'setInitiative':
+      if (!s.initiative || !Object.hasOwn(s.initiative.entries, action.tokenId)) return state
+      s.initiative.entries[action.tokenId] = action.value === null ? null : num(action.value, -99, 999)
+      break
+    case 'cancelInitiative':
+      if (!s.initiative) return state
+      delete s.initiative
+      break
+    case 'beginCombat': {
+      if (!s.initiative) return state
+      if (s.combat) return deny('Combat déjà en cours')
+      const e = s.initiative.entries
+      // valeur manquante = tirée automatiquement ; pion disparu de la carte active = retiré
+      const order = Object.keys(e).filter(id => tokenOn(id)).map(id => ({ tokenId: id, init: e[id] ?? rollDice('1d20')!.total + initMod(tokenOn(id)!) }))
+        .sort((a, b) => b.init - a.init)
+      if (Array.isArray(action.order)) { // ordre du MJ (tri stable : les pions absents de sa liste gardent le tri décroissant, à la fin)
+        const rank = new Map(action.order.map((id, i) => [id, i]))
+        order.sort((a, b) => (rank.get(a.tokenId) ?? 1e9) - (rank.get(b.tokenId) ?? 1e9))
+      }
+      return begin(order)
     }
     case 'endCombat': {
       if (!s.combat) break

@@ -1,6 +1,8 @@
+import { useMemo } from 'react'
 import { fitObject, fitSize, objectCells, tokenHp, type Action } from '../game/reducer'
 import { TILE } from '../game/tiles'
 import { CLASSES, type GameState, type MapDef, type MapObject, type MoveMode, type Player, type PropKind, type Token } from '../game/types'
+import { cellDistance } from '../game/ranges'
 import { LIGHT_EDGE, lightAt, lightSources, lockedCells, zoneGrid } from '../game/vision'
 
 export type MonsterDraft = { name: string; hp: number; init: number; xp: number; atk: string; model?: string }
@@ -20,6 +22,23 @@ export interface MapProps {
   tool: Tool
   onCell: (x: number, y: number) => void // clic de case avec un outil ponctuel (torche, monstre)
   moveMode?: MoveMode // mode du clic-chemin (moveAlong), choisi dans le HUD ; absent = 'marche'
+  rangePreview?: { tokenId: string; range: number } | null // aperçu de portée (survol d'une compétence) : cases teintées autour du pion
+}
+
+/** `rangeCells` mémoïsé sur (case du pion, portée, grille) : rien n'est recalculé tant que le pion ne bouge pas. */
+export function useRangeCells(cols: number, rows: number, x?: number, y?: number, range?: number) {
+  return useMemo(() => (x === undefined || y === undefined || !range ? null : rangeCells(cols, rows, x, y, range)), [cols, rows, x, y, range])
+}
+
+/** Cases (index y * cols + x) à distance Manhattan 1..range de (x, y), dans la grille ; la case du pion est exclue. */
+export function rangeCells(cols: number, rows: number, x: number, y: number, range: number): number[] {
+  const out: number[] = []
+  for (let cy = Math.max(0, y - range); cy <= Math.min(rows - 1, y + range); cy++)
+    for (let cx = Math.max(0, x - range); cx <= Math.min(cols - 1, x + range); cx++) {
+      const d = cellDistance({ x, y }, { x: cx, y: cy })
+      if (d > 0 && d <= range) out.push(cy * cols + cx)
+    }
+  return out
 }
 
 export const MONSTER_COLOR = '#e5484d'

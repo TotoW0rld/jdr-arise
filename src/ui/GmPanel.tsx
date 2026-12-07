@@ -7,11 +7,11 @@ import { sampleAlley } from '../game/sampleAlley'
 import { sampleBigVillage } from '../game/sampleBigVillage'
 import { TILE, TILES, type TileCat, type TileDef } from '../game/tiles'
 import { mapZones } from '../game/vision'
-import { ITEM_MODELS, ITEM_PRESETS, itemModel, type ItemModelId } from '../game/items'
+import { ITEM_MODELS, ITEM_PRESETS, WEAPON_DICE, itemModel, type ItemModelId } from '../game/items'
 import { PROPS, SLOTS, VISION, type GameState, type MapMode, type MapProp, type Player, type PropKind, type Slot, type Vision } from '../game/types'
 import { addAsset, currentSave, dispatch, useSession } from '../net/session'
 import { detectFromImage, gridFromName } from './autoDecor'
-import { Btn, ModelField, Win, download, readFile } from './kit'
+import { Btn, Modal, ModelField, Win, download, readFile } from './kit'
 import type { MonsterDraft, Tool } from './map'
 import { sampleMap } from './sampleMap'
 
@@ -38,7 +38,58 @@ async function loadMapImage(file: File) {
   return { data: cv.toDataURL('image/jpeg', 0.85), ratio: img.height / img.width }
 }
 
-function Combat({ state, selected, tool, setTool }: { state: GameState; selected: string | null; tool: Tool; setTool: (t: Tool) => void }) {
+/**
+ * Fenêtre d'initiative du MJ (préparation `prepareCombat`) : valeurs reçues ou saisies, jet pour un pion, ordre ↑/↓.
+ * Tant que le MJ n'a pas réordonné, l'ordre suit les valeurs (le moteur trie) ; sinon l'ordre choisi part dans `beginCombat`.
+ */
+export function InitiativeWin({ state, onClose }: { state: GameState; onClose: () => void }) {
+  const entries = state.initiative!.entries
+  const [manual, setManual] = useState<string[] | null>(null)
+  const sorted = Object.keys(entries).sort((a, b) => (entries[b] ?? -1000) - (entries[a] ?? -1000))
+  const order = manual ? [...manual.filter(id => id in entries), ...sorted.filter(id => !manual.includes(id))] : sorted
+  const swap = (i: number, j: number) => { const o = [...order]; [o[i], o[j]] = [o[j], o[i]]; setManual(o) }
+  const commit = (tokenId: string, raw: string) => {
+    const value = raw.trim() === '' ? null : Math.trunc(+raw)
+    if (value !== entries[tokenId] && (value === null || Number.isFinite(value))) dispatch({ type: 'setInitiative', tokenId, value })
+  }
+  const waiting = order.filter(id => entries[id] === null).length
+  return (
+    <Modal title="Initiative" onClose={onClose}>
+      <p className="text-sm text-dim mb-2">Les joueurs lancent leur initiative de leur côté. Tu peux saisir, corriger, lancer pour un pion ou changer l'ordre.</p>
+      <ol className="space-y-1">
+        {order.map((id, i) => {
+          const t = state.tokens.find(t => t.id === id)
+          const v = entries[id]
+          const name = t ? tokenName(state, t) : id
+          return (
+            <li key={id} className="flex items-center gap-1.5 border border-line px-2 py-1">
+              <span className="font-mono text-dim w-5 text-right">{i + 1}</span>
+              <span className="flex-1 min-w-0 truncate"><b>{name}</b> <span className="label">{t?.monster ? 'Monstre' : t?.playerId ? `Joueur · ${state.players[t.playerId]?.name ?? ''}` : 'Pion'}</span></span>
+              {v === null && <span className="text-xs text-gold">en attente</span>}
+              <input key={String(v)} type="number" min={-99} max={999} className="input w-16!" aria-label={`Initiative de ${name}`} defaultValue={v ?? ''} placeholder="—"
+                onBlur={e => commit(id, e.target.value)} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} />
+              <Btn className="px-1.5!" aria-label={`Lancer l'initiative de ${name}`} title="Lancer (d20 + bonus)" onClick={() => dispatch({ type: 'rollInitiativeFor', tokenId: id })}>🎲</Btn>
+              <Btn className="px-1.5!" aria-label={`Effacer l'initiative de ${name}`} title="Effacer (le joueur peut relancer)" disabled={v === null} onClick={() => dispatch({ type: 'setInitiative', tokenId: id, value: null })}>✕</Btn>
+              <Btn className="px-1.5!" aria-label={`Monter ${name}`} disabled={i === 0} onClick={() => swap(i, i - 1)}>↑</Btn>
+              <Btn className="px-1.5!" aria-label={`Descendre ${name}`} disabled={i === order.length - 1} onClick={() => swap(i, i + 1)}>↓</Btn>
+            </li>
+          )
+        })}
+      </ol>
+      <p className="text-xs text-dim mt-2">
+        {manual ? 'Ordre choisi à la main.' : 'Ordre : du plus haut au plus bas.'}
+        {waiting > 0 && ` ${waiting} en attente : tirés automatiquement au début du combat.`}
+      </p>
+      <div className="flex flex-wrap justify-end gap-1.5 mt-3">
+        <Btn danger onClick={() => dispatch({ type: 'cancelInitiative' })}>Annuler</Btn>
+        <Btn onClick={() => dispatch({ type: 'startCombat' })}>Tout tirer automatiquement</Btn>
+        <Btn on onClick={() => dispatch({ type: 'beginCombat', order: manual ? order : undefined })}>Commencer le combat</Btn>
+      </div>
+    </Modal>
+  )
+}
+
+function Combat({ state, selected, tool, setTool, openInit }: { state: GameState; selected: string | null; tool: Tool; setTool: (t: Tool) => void; openInit: () => void }) {
   const map = activeMap(state)
   const tokens = state.tokens.filter(t => t.mapId === map.id)
   const sel = tokens.find(t => t.id === selected)
@@ -49,8 +100,10 @@ function Combat({ state, selected, tool, setTool }: { state: GameState; selected
   return (
     <div className="space-y-3">
       <div className="space-y-1.5">
-        {!state.combat ? (
-          <Btn on className="w-full py-1.5" onClick={() => dispatch({ type: 'startCombat' })}>⚔ Lancer le combat (initiative)</Btn>
+        {state.initiative ? (
+          <Btn on className="w-full py-1.5" onClick={openInit}>⚔ Initiative en cours (ouvrir)</Btn>
+        ) : !state.combat ? (
+          <Btn on className="w-full py-1.5" onClick={() => { openInit(); dispatch({ type: 'prepareCombat' }) }}>⚔ Lancer le combat (initiative)</Btn>
         ) : (
           <>
             <Btn on className="w-full py-1.5" onClick={() => dispatch({ type: 'endTurn' })}>Tour suivant ›</Btn>
@@ -317,7 +370,7 @@ const ZONE_STATES: [boolean | null, string][] = [[true, 'Ouverte'], [false, 'Fer
 function Tresors({ players }: { players: Player[] }) {
   const withSheet = players.filter(p => p.character)
   const [to, setTo] = useState('')
-  const [item, setItem] = useState({ name: '', desc: '', slot: '' as Slot | '', model: '' as ItemModelId | '', hp: '', mp: '', qty: 1 })
+  const [item, setItem] = useState({ name: '', desc: '', slot: '' as Slot | '', model: '' as ItemModelId | '', hp: '', mp: '', qty: 1, dice: '', range: '' })
   const [equip, setEquip] = useState(false)
   const [xp, setXp] = useState(100)
   const target = withSheet.find(p => p.id === to) ?? withSheet[0]
@@ -335,14 +388,14 @@ function Tresors({ players }: { players: Player[] }) {
         <div className="label mb-1">Objets prêts (modèle 3D)</div>
         <div className="flex flex-wrap gap-1">
           {ITEM_PRESETS.map(p => (
-            <Btn key={p.name} className="py-0! text-sm" title={`Donner ${p.name} à ${target.character!.name}${equip ? ' (équipé)' : ''}`}
+            <Btn key={p.name} className="py-0! text-sm" title={`Donner ${p.name}${p.dice ? ` (${p.dice}, portée ${p.range ?? 1})` : ''} à ${target.character!.name}${equip ? ' (équipé)' : ''}`}
               onClick={() => dispatch({ type: 'giveItem', playerId: target.id, item: p, equip })}>{p.name}</Btn>
           ))}
         </div>
       </div>
       <form className="border border-line p-2 grid grid-cols-3 gap-1.5" onSubmit={e => {
         e.preventDefault()
-        dispatch({ type: 'giveItem', playerId: target.id, item: { ...item, slot: item.slot || undefined, model: item.model || undefined }, equip })
+        dispatch({ type: 'giveItem', playerId: target.id, item: { ...item, slot: item.slot || undefined, model: item.model || undefined, dice: item.dice || undefined, range: item.range ? +item.range : undefined }, equip })
         setItem({ ...item, name: '', desc: '' })
       }}>
         <div className="label col-span-3">Objet / butin</div>
@@ -368,6 +421,9 @@ function Tresors({ players }: { players: Player[] }) {
         <Field label="Quantité"><input type="number" min={1} max={999} className="input" value={item.qty} onChange={e => setItem({ ...item, qty: +e.target.value || 1 })} /></Field>
         <Field label="Rend PV"><input className="input" placeholder="2d4" value={item.hp} onChange={e => setItem({ ...item, hp: e.target.value })} /></Field>
         <Field label="Rend MP"><input className="input" placeholder="10" value={item.mp} onChange={e => setItem({ ...item, mp: e.target.value })} /></Field>
+        <Field label="Dés de l'arme" className="col-span-2"><input className="input" list="weapon-dice" placeholder="1d8" value={item.dice} onChange={e => setItem({ ...item, dice: e.target.value })} /></Field>
+        <Field label="Portée (cases)"><input type="number" min={1} max={30} className="input" placeholder="1" value={item.range} onChange={e => setItem({ ...item, range: e.target.value })} /></Field>
+        <datalist id="weapon-dice">{Object.entries(WEAPON_DICE).map(([name, d]) => <option key={name} value={d}>{name}</option>)}</datalist>
         <button className="btn btn-on col-span-3">Donner à {target.character!.name}</button>
       </form>
       <div className="border border-line p-2 flex gap-1.5 items-end">
@@ -441,7 +497,12 @@ function SessionTab({ state, players, isHost, viewSheet }: { state: GameState; p
   )
 }
 
-export function GmPanel({ state, isHost, selected, tool, setTool, viewSheet }: { state: GameState; isHost: boolean; selected: string | null; tool: Tool; setTool: (t: Tool) => void; viewSheet: (playerId: string) => void }) {
+const TOOL_LABEL: Record<Tool['kind'], string> = {
+  move: 'Déplacement', fog: 'Pinceau brouillard', light: 'Torche', monster: 'Placer un monstre',
+  prop: 'Pinceau décor', tile: 'Pinceau sol', object: 'Poser un objet', objectErase: 'Gomme objet',
+}
+
+export function GmPanel({ state, isHost, selected, tool, setTool, viewSheet, openInit }: { state: GameState; isHost: boolean; selected: string | null; tool: Tool; setTool: (t: Tool) => void; viewSheet: (playerId: string) => void; openInit: () => void }) {
   const [tab, setTab] = useState<Tab>('combat')
   const players = Object.values(state.players)
   // R : quart de tour de l'objet en main (pas pendant une saisie, ni Ctrl+R)
@@ -457,13 +518,21 @@ export function GmPanel({ state, isHost, selected, tool, setTool, viewSheet }: {
     return () => window.removeEventListener('keydown', onKey)
   }, [tool, setTool])
   const tabs: [Tab, string][] = [['combat', 'Combat'], ['carte', 'Carte'], ['tresors', 'Trésors'], ['scenario', 'Scénario'], ['session', 'Session']]
+  // changer d'onglet quitte l'outil carte : son bouton ne serait plus visible pour le désactiver
+  const openTab = (id: Tab) => { setTab(id); setTool({ kind: 'move' }) }
   return (
     <Win title="Maître du Jeu" className="w-72 flex flex-col min-h-0 max-h-full">
       <div className="grid grid-cols-5 gap-px p-1.5 pb-0" role="tablist">
-        {tabs.map(([id, label]) => <Btn key={id} role="tab" aria-selected={tab === id} on={tab === id} className="px-0! text-[11px]!" onClick={() => setTab(id)}>{label}</Btn>)}
+        {tabs.map(([id, label]) => <Btn key={id} role="tab" aria-selected={tab === id} on={tab === id} className="px-0! text-[11px]!" onClick={() => openTab(id)}>{label}</Btn>)}
       </div>
+      {tool.kind !== 'move' && (
+        <div className="mx-1.5 mt-1.5 flex items-center gap-2 border border-accent bg-accent/10 px-2 py-1 text-xs" role="status">
+          <span className="flex-1 min-w-0 truncate">Outil : <b className="text-accent">{TOOL_LABEL[tool.kind]}</b> · <kbd className="font-mono">Échap</kbd> pour quitter</span>
+          <button type="button" className="text-dim hover:text-accent cursor-pointer" aria-label="Quitter l'outil" onClick={() => setTool({ kind: 'move' })}>✕</button>
+        </div>
+      )}
       <div className="overflow-y-auto p-2">
-        {tab === 'combat' && <Combat state={state} selected={selected} tool={tool} setTool={setTool} />}
+        {tab === 'combat' && <Combat state={state} selected={selected} tool={tool} setTool={setTool} openInit={openInit} />}
         {tab === 'carte' && <Carte state={state} tool={tool} setTool={setTool} />}
         {tab === 'tresors' && <Tresors players={players} />}
         {tab === 'scenario' && <Scenario state={state} players={players} />}

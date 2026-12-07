@@ -1,4 +1,5 @@
-import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { addModel } from '../net/session'
 
 export const Win = ({ title, right, children, className = '' }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string }) => (
@@ -34,6 +35,31 @@ export const Modal = ({ title, onClose, children, wide }: { title: ReactNode; on
     </div>
   </div>
 )
+
+/**
+ * Infobulle riche, immédiate, au survol et au focus clavier (Échap la ferme). Rendue dans <body> (fixed) pour ne pas être
+ * coupée par un parent `overflow` ; placée au-dessus du déclencheur (en dessous s'il n'y a pas la place), recalée dans la fenêtre.
+ * Le déclencheur (enfant) porte `aria-describedby={id}`. `onOpen` : ouverture / fermeture (aperçu de portée).
+ */
+export function Tip({ id, tip, children, className = '', onOpen }: { id: string; tip: ReactNode; children: ReactNode; className?: string; onOpen?: (open: boolean) => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const el = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<React.CSSProperties | null>(null)
+  const show = () => {
+    const b = box.current!.getBoundingClientRect(), w = el.current!.offsetWidth, h = el.current!.offsetHeight
+    const top = b.top - h - 8 < 8 ? b.bottom + 8 : b.top - h - 8
+    // portail hors de la racine de Game : on recopie la teinte de classe
+    setPos({ left: Math.max(8, Math.min(b.left + b.width / 2 - w / 2, innerWidth - w - 8)), top, visibility: 'visible', '--accent': getComputedStyle(box.current!).getPropertyValue('--accent') } as React.CSSProperties)
+    onOpen?.(true)
+  }
+  const hide = () => { setPos(null); onOpen?.(false) }
+  return (
+    <div ref={box} className={className} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide} onKeyDown={e => e.key === 'Escape' && pos && hide()}>
+      {children}
+      {createPortal(<div ref={el} id={id} role="tooltip" className="sys tip" style={pos ?? undefined}>{tip}</div>, document.body)}
+    </div>
+  )
+}
 
 /** Lit un fichier choisi par l'utilisateur. */
 export const readFile = (file: File, as: 'text' | 'dataURL') => new Promise<string>((resolve, reject) => {

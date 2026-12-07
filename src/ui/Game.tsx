@@ -4,14 +4,14 @@ import { rank, unlockedSkills } from '../game/rules'
 import { CLASSES, MOVE_MODES, type GameState, type MoveMode, type Skill } from '../game/types'
 import { dispatch, leaveGame, type Session } from '../net/session'
 import { DiceTray } from './Dice3D'
-import { GmPanel } from './GmPanel'
+import { GmPanel, InitiativeWin } from './GmPanel'
 import { Hud, MoveBar } from './Hud'
 import { Btn, Modal, Win } from './kit'
 import type { Tool } from './map'
 import { Map2D } from './Map2D'
 import { Map3D } from './Map3D'
 import { CharacterPicker, Sheet, SkillInfo, type SheetTab } from './Sheet'
-import { Dice, Initiative, Log, Toasts } from './Side'
+import { Dice, Initiative, InitiativePrompt, Log, Toasts } from './Side'
 
 export function Game({ session }: { session: Session & { state: GameState } }) {
   // l'hôte détient l'état complet : on lui applique le même filtre qu'aux autres (messages privés, notes MJ)
@@ -27,6 +27,8 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
   const [picking, setPicking] = useState(false)
   const [copied, setCopied] = useState(false)
   const [side, setSide] = useState(true)
+  const [initHidden, setInitHidden] = useState(false) // MJ : fenêtre d'initiative fermée par ✕, rouverte depuis Combat
+  const [rangePreview, setRangePreview] = useState<{ tokenId: string; range: number } | null>(null) // survol d'une action du HUD
   const [moveMode, setMoveMode] = useState<MoveMode>(() => { const m = localStorage.getItem('arise.moveMode'); return m && Object.hasOwn(MOVE_MODES, m) ? m as MoveMode : 'marche' })
   useEffect(() => localStorage.setItem('arise.moveMode', moveMode), [moveMode])
   // Démo (dev seulement, éliminée du build) : piloter la partie depuis la console pour enregistrer une vidéo.
@@ -40,6 +42,15 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
       const m = (Object.keys(MOVE_MODES) as MoveMode[])[Number(e.key) - 1]
       if (!m || e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]')) return
       setMoveMode(m)
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [])
+  // Échap = quitte l'outil carte du MJ, sauf dans un champ ou si une fenêtre modale est ouverte (elle gère Échap)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || (e.target as HTMLElement).closest('input, textarea, select, [contenteditable="true"]') || document.querySelector('[role="dialog"]')) return
+      setTool(t => t.kind === 'move' ? t : { kind: 'move' })
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
@@ -74,7 +85,7 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
 
   return (
     <div className="h-full relative overflow-hidden" style={c ? ({ '--accent': CLASSES[c.classId].accent } as React.CSSProperties) : undefined}>
-      <MapView state={state} assets={session.assets} me={me} selected={selected} select={select} tool={tool} onCell={onCell} moveMode={moveMode} />
+      <MapView state={state} assets={session.assets} me={me} selected={selected} select={select} tool={tool} onCell={onCell} moveMode={moveMode} rangePreview={rangePreview} />
       <DiceTray log={state.log} />
 
       {/* calque d'interface : seuls les panneaux captent la souris, la carte reste jouable entre eux */}
@@ -105,15 +116,16 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
           <Btn danger onClick={quit}>Quitter</Btn>
         </Win>
 
-        {(state.combat || state.quest) && (
+        {(state.combat || state.quest || state.initiative) && (
           <div className="flex flex-col items-center gap-1.5 pointer-events-none! *:pointer-events-auto">
             <Initiative state={state} select={select} />
+            <InitiativePrompt state={state} me={me} />
             {state.quest && <Win className="px-3 py-1 text-sm max-w-xl text-center"><span className="label text-accent! mr-2">Mission</span>{state.quest}</Win>}
           </div>
         )}
 
         <div className="flex-1 min-h-0 flex justify-between gap-2 pointer-events-none! *:pointer-events-auto">
-          {isMj ? <GmPanel state={state} isHost={session.isHost} selected={selected} tool={tool} setTool={setTool} viewSheet={id => id === me.id ? setSheet('profil') : setViewing(id)} /> : <span />}
+          {isMj ? <GmPanel state={state} isHost={session.isHost} selected={selected} tool={tool} setTool={setTool} viewSheet={id => id === me.id ? setSheet('profil') : setViewing(id)} openInit={() => setInitHidden(false)} /> : <span />}
           {side && (
             <div className="w-72 flex flex-col gap-2 min-h-0">
               <Log log={state.log} />
@@ -122,11 +134,13 @@ export function Game({ session }: { session: Session & { state: GameState } }) {
           )}
         </div>
 
-        {c ? <Hud me={me} state={state} selected={selected} openSheet={setSheet} moveMode={moveMode} setMoveMode={setMoveMode} />
+        {c ? <Hud me={me} state={state} selected={selected} openSheet={setSheet} moveMode={moveMode} setMoveMode={setMoveMode} preview={setRangePreview} />
           : isMj && <Win className="self-end w-56 p-2"><MoveBar me={me} state={state} mode={moveMode} setMode={setMoveMode} /></Win>}
       </div>
 
-      <Toasts log={state.log} muted={!!levelUp} />
+      {/* hors des panneaux : leur backdrop-filter piégerait la fenêtre (position fixed) */}
+      {isMj && state.initiative && !initHidden && <InitiativeWin state={state} onClose={() => setInitHidden(true)} />}
+      <Toasts log={state.log} me={me.id} muted={!!levelUp} />
       {levelUp && c && <LevelUp {...levelUp} subUnlock={Object.keys(CLASSES[c.classId].subclasses).length > 0 && levelUp.from < CLASSES[c.classId].subclassUnlockLevel && levelUp.level >= CLASSES[c.classId].subclassUnlockLevel} onClose={() => setLevelUp(null)} />}
       {c && sheet && !viewing && <Sheet c={c} model={me.model} diceSkin={me.diceSkin} showLocked={isMj} tab={sheet} setTab={setSheet} onClose={() => setSheet(null)} changeClass={() => { setSheet(null); setPicking(true) }} />}
       {viewing && state.players[viewing]?.character && <Sheet c={state.players[viewing].character!} playerId={viewing} showLocked tab={sheet ?? 'profil'} setTab={setSheet} onClose={() => { setViewing(null); setSheet(null) }} />}

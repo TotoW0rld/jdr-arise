@@ -36,6 +36,8 @@ export interface Item {
   slot?: Slot
   model?: ItemModelId // équipement 3D porté (ITEM_MODELS de items.ts) ; impose `slot`
   hp?: string; mp?: string // consommable : dés ou valeur fixe rendus à l'utilisation ("2d4", "10")
+  dice?: string // arme : dés de l'attaque de base ("1d8"), prioritaires sur Character.atk
+  range?: number // arme : portée de l'attaque de base en cases (absent = 1)
 }
 export interface Character {
   classId: ClassId; name: string
@@ -50,6 +52,7 @@ export interface Character {
   inventory: Item[]
   gold: number
   atk: string // attaque de base, ex. "1d8"
+  actionsPerTurn?: number // actions (attaque de base ou compétence) par tour de combat, 1–5 ; absent = 1
 }
 export type Role = 'mj' | 'joueur'
 export type DiceSkin = 'classique' | 'acier' | 'obsidienne' | 'cristal' | 'systeme' | 'monarque' | 'or' | 'givre' | 'flamme'
@@ -60,6 +63,7 @@ export const DICE_SKINS: Record<DiceSkin, string> = {
 export interface Player { id: string; name: string; role: Role; character: Character | null; connected: boolean
   model?: string // id d'asset de la figurine 3D (.glb) dans session.assets, hors état
   diceSkin?: DiceSkin // skin de dés choisi par la personne (joueur ou MJ) ; absent = classique
+  rolledAt?: number // horloge de l'hôte (ms) au dernier `roll` accepté : cooldown ROLL_COOLDOWN_MS
 }
 
 export interface Monster { name: string; hp: number; maxHp: number; init: number; xp: number; atk: string; model?: string }
@@ -110,11 +114,14 @@ export interface MapDef {
 }
 export interface Combat { order: { tokenId: string; init: number }[]; turn: number; round: number; xpPool: number
   pm?: Record<string, number> // PM restants par tokenId, remis au max au début du tour du token
+  acts?: Record<string, number> // actions déjà faites ce tour par tokenId (attaque de base, compétence), remis à 0 au début du tour
 }
+/** Initiative en cours de saisie (prepareCombat → beginCombat) : valeur par tokenId, null = pas encore lancée. */
+export interface Initiative { entries: Record<string, number | null> }
 /** Animation de combat portée par une entrée de journal : tout le monde la voit en même temps que l'entrée. */
 export type Fx = 'spell' | 'attack' | 'punch' | 'hit' | 'interact'
 export interface LogEntry { id: number; kind: 'roll' | 'skill' | 'system' | 'mj' | 'hp'; text: string; to?: string; toast?: boolean
-  dice?: { sides: number; values: number[]; mod: number; skin?: DiceSkin } // jet brut, pour l'animation des dés ; skin du lanceur (absent = classique)
+  dice?: { sides: number; values: number[]; mod: number; skin?: DiceSkin; kept?: number } // jet brut, pour l'animation des dés ; skin du lanceur (absent = classique) ; kept = index du dé gardé (avantage/désavantage : 2 d20)
   hidden?: true // visible des MJ seulement (jet caché du MJ avec `to`, marche silencieuse sans `to`)
   fx?: { tokenId: string; fx: Fx }[] // animations à jouer sur ces pions (useSkill, monsterAttack, dégâts, useItem)
 }
@@ -128,6 +135,7 @@ export interface GameState {
   activeMapId: string
   tokens: Token[]
   combat: Combat | null
+  initiative?: Initiative // préparation du combat, absent hors préparation
   quest: string
   scenario: Step[] // notes MJ, retirées de la vue des joueurs
   log: LogEntry[]

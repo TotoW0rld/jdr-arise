@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { defense, importCharacter, maxHp, maxMp, mpRegen, newCharacter, power, rank, unlockedSkills, xpNeeded } from '../game/rules'
-import { ATTRS, CLASSES, SLOTS, type Attr, type Character, type ClassId, type DiceSkin, type Skill, type Slot } from '../game/types'
+import { ATTRS, CLASSES, SLOTS, type Attr, type Character, type ClassId, type DiceSkin, type Item, type Skill, type Slot } from '../game/types'
 import { CHARACTERS, presetOf, type CharacterId } from '../game/characters'
 import { itemModel } from '../game/items'
 import { dispatch } from '../net/session'
@@ -216,6 +216,9 @@ const Mark3D = ({ model }: { model?: string }) => itemModel(model)
   ? <span className="ml-1 align-middle font-mono text-[10px] leading-none px-1 py-px border border-accent/60 text-accent" title="Visible sur le personnage 3D" aria-label="Visible sur le personnage 3D" role="img">3D</span>
   : null
 
+/** Dés et portée d'une arme, s'ils sont donnés. */
+const weaponText = (i: Item) => [i.dice && `⚔ ${i.dice}`, i.range && `portée ${i.range === 1 ? 'contact' : `${i.range} cases`}`].filter(Boolean).join(', ')
+
 function Inventaire({ c, ro }: { c: Character; ro: boolean }) {
   return (
     <div className="grid md:grid-cols-2 gap-4">
@@ -229,7 +232,7 @@ function Inventaire({ c, ro }: { c: Character; ro: boolean }) {
                 <div className="label">{SLOTS[slot]}</div>
                 {item ? (
                   <div className="flex justify-between items-start gap-1">
-                    <div className="min-w-0"><div className="font-semibold truncate">{item.name}<Mark3D model={item.model} /></div>{item.desc && <div className="text-xs text-dim">{item.desc}</div>}</div>
+                    <div className="min-w-0"><div className="font-semibold truncate">{item.name}<Mark3D model={item.model} /></div>{(item.desc || weaponText(item)) && <div className="text-xs text-dim">{[weaponText(item), item.desc].filter(Boolean).join(' · ')}</div>}</div>
                     {!ro && <Btn className="py-0! shrink-0" aria-label={`Retirer ${item.name}`} onClick={() => dispatch({ type: 'unequip', slot })}>Retirer</Btn>}
                   </div>
                 ) : <div className="text-dim text-sm">— vide —</div>}
@@ -247,7 +250,7 @@ function Inventaire({ c, ro }: { c: Character; ro: boolean }) {
               <div className="min-w-0 flex-1">
                 <div className="font-semibold truncate">{item.name}{item.qty > 1 && <span className="font-mono text-dim"> ×{item.qty}</span>}<Mark3D model={item.model} /></div>
                 <div className="text-xs text-dim">
-                  {[item.slot && SLOTS[item.slot], item.hp && `+${item.hp} PV`, item.mp && `+${item.mp} MP`, item.desc].filter(Boolean).join(' · ')}
+                  {[item.slot && SLOTS[item.slot], weaponText(item), item.hp && `+${item.hp} PV`, item.mp && `+${item.mp} MP`, item.desc].filter(Boolean).join(' · ')}
                 </div>
               </div>
               {!ro && (item.hp || item.mp) && <Btn onClick={() => dispatch({ type: 'useItem', itemId: item.id })}>Utiliser</Btn>}

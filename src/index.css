@@ -56,3 +56,75 @@ body { background: var(--color-ink); color: #d6dde8; font-family: var(--font-san
   }
   .label { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--color-dim); }
 }
+
+/* Accueil « SYSTÈME » (Lobby.tsx) : fond animé et apparitions. Seuls transform / opacity bougent en boucle (compositeur). */
+@layer components {
+  .sys-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+  .sys-bg > * { position: absolute; }
+  /* lueur bleue pulsée derrière le titre */
+  .sys-glow {
+    inset: -10% -10% 30%;
+    background: radial-gradient(ellipse 45% 50% at 50% 35%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 70%);
+    animation: sys-pulse 6s ease-in-out infinite;
+  }
+  /* sol quadrillé en perspective qui défile vers l'avant */
+  .sys-floor {
+    left: -50%; right: -50%; bottom: 0; height: 48%; perspective: 360px; perspective-origin: 50% 0;
+    mask-image: linear-gradient(to bottom, transparent, #000 40%);
+  }
+  .sys-floor::before {
+    content: ''; position: absolute; inset: -48px 0 -150% 0; transform-origin: 50% 0; transform: rotateX(64deg);
+    background-image:
+      linear-gradient(color-mix(in srgb, var(--accent) 30%, transparent) 1px, transparent 1px),
+      linear-gradient(90deg, color-mix(in srgb, var(--accent) 30%, transparent) 1px, transparent 1px);
+    background-size: 48px 48px;
+    animation: sys-scroll 3.2s linear infinite;
+  }
+  /* lignes de balayage fixes + vignettage */
+  .sys-scanlines {
+    inset: 0;
+    background: repeating-linear-gradient(to bottom, rgb(255 255 255 / .025) 0 1px, transparent 1px 3px),
+      radial-gradient(ellipse at center, transparent 55%, rgb(0 0 0 / .6));
+  }
+  /* apparition d'un bloc : fondu + révélation de haut en bas, délai --d */
+  .sys-in { animation: sys-in .7s cubic-bezier(.2, .7, .2, 1) var(--d, 0s) backwards; }
+  /* trait lumineux qui balaie une fenêtre à son apparition (enfant de .sys, position relative) */
+  .sys-scan {
+    position: absolute; left: 0; right: 0; height: 2px; pointer-events: none; opacity: 0;
+    background: var(--accent); box-shadow: 0 0 12px var(--accent);
+    animation: sys-scan .7s cubic-bezier(.2, .7, .2, 1) var(--d, 0s) backwards;
+  }
+  /* titre : lettres révélées une à une, lueur, petit glitch périodique */
+  .sys-letter { display: inline-block; animation: sys-letter .5s ease-out var(--d, 0s) backwards; }
+  .sys-glitch { text-shadow: 0 0 18px color-mix(in srgb, var(--accent) 70%, transparent); animation: sys-glitch 7s steps(1) 2s infinite; }
+  .sys-caret::after { content: '_'; animation: sys-blink 1s steps(1) infinite; }
+}
+
+@keyframes sys-pulse { 50% { opacity: .5; } }
+@keyframes sys-scroll { from { transform: rotateX(64deg) translateY(0); } to { transform: rotateX(64deg) translateY(48px); } }
+@keyframes sys-in { from { opacity: 0; clip-path: inset(-2px -2px 100% -2px); transform: translateY(6px); } to { opacity: 1; clip-path: inset(-2px); transform: none; } }
+@keyframes sys-scan { from { top: 0; opacity: 1; } 85% { opacity: 1; } to { top: 100%; opacity: 0; } }
+@keyframes sys-letter { from { opacity: 0; transform: translateY(-.25em) scale(1.3); filter: blur(6px); } }
+@keyframes sys-glitch {
+  0% { transform: none; }
+  94% { transform: translateX(-2px) skewX(-6deg); text-shadow: 2px 0 var(--color-hp), -2px 0 var(--color-mp); }
+  96% { transform: translateX(2px); text-shadow: -2px 0 var(--color-hp), 2px 0 var(--color-mp); }
+  98% { transform: none; text-shadow: 0 0 18px color-mix(in srgb, var(--accent) 70%, transparent); }
+}
+@keyframes sys-blink { 50% { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sys-glow, .sys-floor::before, .sys-in, .sys-scan, .sys-letter, .sys-glitch, .sys-caret::after { animation: none !important; }
+}
+
+/* Infobulle riche (Tip, kit.tsx) et jauge de recharge des dés (Dice, Side.tsx) */
+@layer components {
+  .tip {
+    position: fixed; left: 0; top: 0; z-index: 60; visibility: hidden; pointer-events: none;
+    width: 16rem; max-width: calc(100vw - 16px); padding: 8px; font-size: 14px; line-height: 1.35;
+    box-shadow: 0 6px 24px rgb(0 0 0 / .55);
+  }
+  .roll-cd { height: 2px; background: var(--accent); transform-origin: left; animation: roll-cd var(--cd, 3s) linear forwards; }
+}
+@keyframes roll-cd { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .roll-cd { animation-timing-function: steps(3); } }
